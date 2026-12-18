@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+
+{% block title %}{{ post.title }} — CDSM{% endblock %}
+{% block meta_description %}{{ post.title }} by {{ post.author.profile.name }} on CDSM.{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    <a class="btn btn-glass btn-sm" href="{% url 'gallery' %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      Back to Gallery
+    </a>
+  </div>
+
+  <div class="detail-grid">
+    <section class="panel glass" aria-label="Design images">
+      {% if images %}
+        <div class="carousel" data-carousel>
+          <div class="carousel-stage" tabindex="0" role="group" aria-roledescription="carousel"
+               aria-label="Images of {{ post.title }}">
+            {% for image in images %}
+              <div class="carousel-slide{% if forloop.first %} is-active{% endif %}" data-slide
+                   aria-hidden="{% if forloop.first %}false{% else %}true{% endif %}">
+                {% if forloop.first %}
+                  <img src="{{ image.image.url }}"
+                       alt="{{ post.title }} — image {{ forloop.counter }} of {{ images|length }}"
+                       fetchpriority="high"
+                       decoding="async">
+                {% else %}
+                  <img data-src="{{ image.image.url }}"
+                       alt="{{ post.title }} — image {{ forloop.counter }} of {{ images|length }}"
+                       loading="lazy"
+                       decoding="async">
+                {% endif %}
+              </div>
+            {% endfor %}
+
+            <span class="carousel-counter" data-carousel-counter aria-live="polite">1 / {{ images|length }}</span>
+
+            {% if images|length > 1 %}
+              <button type="button" class="carousel-nav prev" data-carousel-prev aria-label="Previous image">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <button type="button" class="carousel-nav next" data-carousel-next aria-label="Next image">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            {% endif %}
+          </div>
+
+          {% if images|length > 1 %}
+            <div class="carousel-dots" data-carousel-dots aria-label="Choose image">
+              {% for image in images %}
+                <button type="button" class="carousel-dot{% if forloop.first %} is-active{% endif %}"
+                        data-carousel-dot="{{ forloop.counter0 }}"
+                        aria-label="Show image {{ forloop.counter }}"
+                        {% if forloop.first %}aria-current="true"{% endif %}></button>
+              {% endfor %}
+            </div>
+          {% endif %}
+
+          <noscript>
+            <ul>
+              {% for image in images %}
+                <li><a href="{{ image.image.url }}">Image {{ forloop.counter }}</a></li>
+              {% endfor %}
+            </ul>
+          </noscript>
+        </div>
+      {% else %}
+        <div class="empty-state" style="padding: 40px 12px;">
+          <p>This post has no images.</p>
+        </div>
+      {% endif %}
+    </section>
+
+    <aside class="detail-side">
+      <div class="panel glass">
+        <div class="author-row">
+          <a class="avatar" href="{% url 'profile' username=post.author.username %}"
+             aria-label="View {{ post.author.profile.name }}'s profile">
+            {{ post.author.profile.initial }}
+          </a>
+          <div>
+            <a class="author-name" href="{% url 'profile' username=post.author.username %}">
+              {{ post.author.profile.name }}
+            </a>
+            <span class="muted">@{{ post.author.username }} · {{ post.created_at|date:"M j, Y" }}</span>
+          </div>
+        </div>
+
+        <h1 class="detail-title" style="margin-top: 18px;">{{ post.title }}</h1>
+
+        {% if post.description %}
+          <p class="detail-description" style="margin-top: 12px;">{{ post.description }}</p>
+        {% endif %}
+
+        <div class="action-row" style="margin-top: 22px;">
+          {% if user.is_authenticated %}
+            <form method="post" action="{% url 'post_like' pk=post.pk %}">
+              {% csrf_token %}
+              <button type="submit"
+                      class="btn btn-like{% if liked %} is-liked{% endif %}"
+                      aria-pressed="{% if liked %}true{% else %}false{% endif %}"
+                      aria-label="{% if liked %}Remove your like{% else %}Like this design{% endif %}">
+                <svg viewBox="0 0 24 24" fill="{% if liked %}currentColor{% else %}none{% endif %}"
+                     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 21s-7.4-4.5-10-9.1A5.7 5.7 0 0 1 12 5.5a5.7 5.7 0 0 1 10 6.4C19.4 16.5 12 21 12 21Z"/>
+                </svg>
+                {% if liked %}Liked{% else %}Like{% endif %}
+                <span aria-hidden="true">·</span>
+                <span>{{ like_count }}</span>
+              </button>
+            </form>
+          {% else %}
+            <a class="btn btn-like"
+               href="{% url 'login' %}?next={{ request.path|urlencode }}"
+               aria-label="Log in to like this design">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 21s-7.4-4.5-10-9.1A5.7 5.7 0 0 1 12 5.5a5.7 5.7 0 0 1 10 6.4C19.4 16.5 12 21 12 21Z"/>
+              </svg>
+              Log in to like
+              <span aria-hidden="true">·</span>
+              <span>{{ like_count }}</span>
+            </a>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if post.project_file %}
+        <div class="panel glass">
+          <div class="download-card">
+            <div class="file-info">
+              <span class="muted">Project file</span>
+              <span class="file-name">
+                {{ post.project_file_name }}
+                <span class="file-ext">{{ post.project_file_extension }}</span>
+              </span>
+            </div>
+            <a class="btn btn-primary" href="{% url 'post_download' pk=post.pk %}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
+              Download Project File
+            </a>
+          </div>
+        </div>
+      {% endif %}
+
+      <div class="panel glass">
+        <a class="btn btn-glass btn-block" href="{% url 'profile' username=post.author.username %}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+          More designs by {{ post.author.profile.name }}
+        </a>
+      </div>
+    </aside>
+  </div>
+{% endblock %}

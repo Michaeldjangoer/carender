@@ -1,0 +1,30 @@
+from django.db import models
+from django.contrib.auth.models import User
+
+
+class Profile(models.Model):
+    """Extra public information about a user.
+
+    Kept separate from Django's User model so the MVP can grow (avatar,
+    links, bio) without touching auth internals.
+    """
+
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name="profile",
+    )
+    display_name = models.CharField(max_length=80, blank=True)
+    bio = models.TextField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.display_name or self.user.username
+
+    @property
+    def name(self):
+        return self.display_name or self.user.get_full_name() or self.user.username
+
+    @property
+    def initial(self):
+        return self.name[:1].upper()

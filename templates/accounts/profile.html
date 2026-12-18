@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}{{ profile_user.profile.name }} (@{{ profile_user.username }}) — CDSM{% endblock %}
+
+{% block content %}
+  <section class="profile-head glass">
+    <div class="profile-id">
+      <span class="avatar avatar-lg" aria-hidden="true">{{ profile_user.profile.initial }}</span>
+      <div>
+        <h1>{{ profile_user.profile.name }}</h1>
+        <p class="muted">
+          @{{ profile_user.username }}
+          &middot; Joined {{ profile_user.date_joined|date:"F Y" }}
+        </p>
+        {% if profile_user.profile.bio %}
+          <p class="profile-bio">{{ profile_user.profile.bio }}</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="profile-stats">
+      <div class="stat-pill">
+        <strong>{{ page_obj.paginator.count }}</strong>
+        <span>design{{ page_obj.paginator.count|pluralize }}</span>
+      </div>
+      {% if request.user == profile_user %}
+        <a class="btn btn-primary" href="{% url 'post_create' %}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          New design
+        </a>
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="section-head">
+    <h2>Designs by {{ profile_user.profile.name }}</h2>
+  </div>
+
+  {% if page_obj.object_list %}
+    <div class="post-grid">
+      {% for post in page_obj %}
+        {% include "posts/_post_card.html" %}
+      {% endfor %}
+    </div>
+    {% include "partials/pagination.html" %}
+  {% else %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-9 9"/></svg>
+      </div>
+      <h2>No designs yet</h2>
+      {% if request.user == profile_user %}
+        <p>Your profile is ready. Upload your first car design and it will appear here and in the gallery.</p>
+        <a class="btn btn-primary" href="{% url 'post_create' %}">Upload your first design</a>
+      {% else %}
+        <p>{{ profile_user.profile.name }} hasn't shared any designs yet.</p>
+        <a class="btn btn-glass" href="{% url 'gallery' %}">Back to Gallery</a>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

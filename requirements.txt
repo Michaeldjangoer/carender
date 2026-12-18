@@ -1,0 +1,15 @@
+# CDSM — Python dependencies
+# Tested with Python 3.13. Django 5.2 LTS.
+
+Django==5.2.20
+Pillow==13.0.0
+
+# Static files in production
+whitenoise==6.12.0
+
+# Production server (Render)
+gunicorn==27.0.1
+
+# Database: SQLite locally, PostgreSQL on Render via DATABASE_URL
+dj-database-url==3.1.2
+psycopg[binary]==3.3.10

@@ -1,0 +1,160 @@
+/* CDSM — small progressive-enhancement scripts (no dependencies). */
+(function () {
+  "use strict";
+
+  /* ------------------------------------------------------------------
+     Image carousel on the post detail page.
+     Images after the first are lazy-loaded via data-src so people on
+     slow connections only download what they actually view.
+     ------------------------------------------------------------------ */
+  function initCarousel(root) {
+    var slides = Array.prototype.slice.call(root.querySelectorAll("[data-slide]"));
+    if (!slides.length) return;
+
+    var stage = root.querySelector(".carousel-stage");
+    var counter = root.querySelector("[data-carousel-counter]");
+    var prevBtn = root.querySelector("[data-carousel-prev]");
+    var nextBtn = root.querySelector("[data-carousel-next]");
+    var dots = Array.prototype.slice.call(root.querySelectorAll("[data-carousel-dot]"));
+    var current = 0;
+
+    function loadSlide(index) {
+      var img = slides[index].querySelector("img[data-src]");
+      if (!img) return;
+      img.src = img.getAttribute("data-src");
+      img.removeAttribute("data-src");
+      img.setAttribute("loading", "eager");
+    }
+
+    function show(index) {
+      current = (index + slides.length) % slides.length;
+
+      slides.forEach(function (slide, i) {
+        var active = i === current;
+        slide.classList.toggle("is-active", active);
+        slide.setAttribute("aria-hidden", active ? "false" : "true");
+      });
+
+      dots.forEach(function (dot, i) {
+        var active = i === current;
+        dot.classList.toggle("is-active", active);
+        if (active) dot.setAttribute("aria-current", "true");
+        else dot.removeAttribute("aria-current");
+      });
+
+      if (counter) counter.textContent = current + 1 + " / " + slides.length;
+
+      // Eagerly load what is visible plus the immediate neighbours.
+      loadSlide(current);
+      loadSlide((current + 1) % slides.length);
+      loadSlide((current - 1 + slides.length) % slides.length);
+    }
+
+    if (prevBtn) prevBtn.addEventListener("click", function () { show(current - 1); });
+    if (nextBtn) nextBtn.addEventListener("click", function () { show(current + 1); });
+
+    dots.forEach(function (dot) {
+      dot.addEventListener("click", function () {
+        show(parseInt(dot.getAttribute("data-carousel-dot"), 10) || 0);
+      });
+    });
+
+    if (stage) {
+      stage.addEventListener("keydown", function (event) {
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          show(current - 1);
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          show(current + 1);
+        }
+      });
+    }
+
+    show(0);
+  }
+
+  /* ------------------------------------------------------------------
+     Create-post page: preview selected images and show the chosen
+     project file name. Uses local object URLs — nothing is uploaded
+     until the form is submitted.
+     ------------------------------------------------------------------ */
+  function initImagePicker(input, preview) {
+    if (!input || !preview) return;
+    var MAX_PREVIEWS = 8;
+    var urls = [];
+
+    function clearPreviews() {
+      urls.forEach(function (url) { URL.revokeObjectURL(url); });
+      urls = [];
+      preview.innerHTML = "";
+    }
+
+    input.addEventListener("change", function () {
+      clearPreviews();
+      var files = Array.prototype.slice.call(input.files || []);
+      if (!files.length) return;
+
+      files.slice(0, MAX_PREVIEWS).forEach(function (file) {
+        if (!/^image\//.test(file.type || "")) return;
+        var url = URL.createObjectURL(file);
+        urls.push(url);
+        var item = document.createElement("div");
+        item.className = "preview-item";
+        var img = document.createElement("img");
+        img.src = url;
+        img.alt = file.name;
+        item.appendChild(img);
+        preview.appendChild(item);
+      });
+
+      if (files.length > MAX_PREVIEWS) {
+        var more = document.createElement("div");
+        more.className = "preview-item preview-more";
+        more.textContent = "+" + (files.length - MAX_PREVIEWS) + " more";
+        preview.appendChild(more);
+      }
+    });
+
+    window.addEventListener("pagehide", clearPreviews);
+  }
+
+  function initProjectFile(input, label) {
+    if (!input || !label) return;
+    input.addEventListener("change", function () {
+      var file = input.files && input.files[0];
+      label.textContent = file ? file.name : "";
+    });
+  }
+
+  /* ------------------------------------------------------------------
+     Messages quietly fade out after a while (click still dismisses by
+     the next request; this just keeps the page tidy).
+     ------------------------------------------------------------------ */
+  function initMessages() {
+    var nodes = document.querySelectorAll(".messages .message");
+    Array.prototype.forEach.call(nodes, function (node) {
+      window.setTimeout(function () {
+        node.style.transition = "opacity 0.6s ease, transform 0.6s ease";
+        node.style.opacity = "0";
+        node.style.transform = "translateY(-6px)";
+        window.setTimeout(function () {
+          if (node.parentNode) node.parentNode.removeChild(node);
+        }, 650);
+      }, 6000);
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function () {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-carousel]"), initCarousel);
+    initImagePicker(
+      document.getElementById("id_images"),
+      document.getElementById("image-preview")
+    );
+    initProjectFile(
+      document.getElementById("id_project_file"),
+      document.getElementById("project-file-name")
+    );
+    initMessages();
+  });
+})();

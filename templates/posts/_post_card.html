@@ -1,0 +1,40 @@
+{% load static %}
+<article class="post-card glass">
+  {% with cover=post.cover %}
+    <div class="post-card-media">
+      {% if cover %}
+        <img src="{{ cover.image.url }}"
+             alt="{{ post.title }}"
+             loading="lazy"
+             decoding="async"
+             width="640"
+             height="480">
+      {% else %}
+        <div class="no-image">No image</div>
+      {% endif %}
+
+      {% if post.project_file %}
+        <span class="post-card-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
+          Project file
+        </span>
+      {% endif %}
+
+      <a class="post-card-link" href="{% url 'post_detail' pk=post.pk %}"
+         aria-label="View {{ post.title }}"></a>
+    </div>
+  {% endwith %}
+
+  <div class="post-card-body">
+    <h3 class="post-card-title">{{ post.title }}</h3>
+    <div class="post-card-meta">
+      <a class="post-card-author" href="{% url 'profile' username=post.author.username %}">
+        {{ post.author.profile.name }}
+      </a>
+      <span class="post-card-likes" title="{{ post.like_total }} like{{ post.like_total|pluralize }}">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.4-4.5-10-9.1A5.7 5.7 0 0 1 12 5.5a5.7 5.7 0 0 1 10 6.4C19.4 16.5 12 21 12 21Z"/></svg>
+        {{ post.like_total }}
+      </span>
+    </div>
+  </div>
+</article>

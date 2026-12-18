@@ -1,0 +1,32 @@
+# Render.com blueprint for CDSM.
+# After pushing to GitHub: Render Dashboard -> New -> Blueprint -> pick the repo.
+#
+# Notes:
+# - The free instance has an ephemeral disk, so uploaded media and the SQLite
+#   file are lost on redeploy. See README.md ("Deploying to Render") for how
+#   to attach a persistent disk and/or a PostgreSQL database.
+
+services:
+  - type: web
+    name: cdsm
+    runtime: python
+    plan: free
+    buildCommand: "bash build.sh"
+    startCommand: "gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120"
+    envVars:
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: ".onrender.com"
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        value: "https://*.onrender.com"
+      - key: PYTHON_VERSION
+        value: "3.13.7"
+      # Optional: set in the Render dashboard to switch to PostgreSQL.
+      - key: DATABASE_URL
+        sync: false
+      # Optional: set if you attach a persistent disk (e.g. /var/data/media).
+      - key: DJANGO_MEDIA_ROOT
+        sync: false
