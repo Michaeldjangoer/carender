@@ -1450,3 +1450,154 @@ class ModelViewerTests(MediaTestCase):
         detail = self.client.get(reverse("post_detail", args=[self.private_glb.pk]))
         self.assertEqual(detail.status_code, 200)
         self.assertContains(detail, "data-model-viewer")
+
+
+class Gallery3DTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.maya.profile.display_name = "Maya Designs"
+        cls.maya.profile.save()
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+
+        cls.render = Post.objects.create(
+            author=cls.maya, kind="render3d", title="Le Mans clay render"
+        )
+        PostImage.objects.create(
+            post=cls.render, image=make_image("lemans.png"), order=0
+        )
+        cls.sketch = Post.objects.create(
+            author=cls.maya, kind="render2d", title="Interior sketch"
+        )
+        PostImage.objects.create(
+            post=cls.sketch, image=make_image("interior.png", (255, 160, 90)), order=0
+        )
+        cls.article_cover = Post.objects.create(
+            author=cls.maya,
+            kind="article",
+            title="Covered article",
+            body="## Aero\n\nNotes.",
+        )
+        PostImage.objects.create(
+            post=cls.article_cover,
+            image=make_image("article-cover.png", (90, 220, 180)),
+            order=0,
+        )
+        cls.no_image = Post.objects.create(
+            author=cls.maya,
+            kind="article",
+            title="Article without a cover",
+            body="No image here.",
+        )
+
+        cls.private_project = Project.objects.create(
+            owner=cls.maya, title="Secret 3D Project", visibility="private"
+        )
+        cls.private_render = Post.objects.create(
+            author=cls.maya,
+            kind="render3d",
+            title="Secret covered render",
+            project=cls.private_project,
+            description="Hidden from 3D gallery for others.",
+        )
+        PostImage.objects.create(
+            post=cls.private_render,
+            image=make_image("secret.png", (255, 80, 120)),
+            order=0,
+        )
+
+    def test_gallery_3d_renders_cylindrical_default_with_classic_fallback(self):
+        response = self.client.get(reverse("gallery_3d"))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "posts/gallery_3d.html")
+        self.assertEqual(response.context["mode"], "cylindrical")
+        self.assertEqual(response.context["total_posts"], 3)
+
+        self.assertContains(response, 'data-gallery-3d')
+        self.assertContains(response, 'data-mode="cylindrical"')
+        self.assertContains(response, 'data-gallery3d-fallback')
+        self.assertContains(response, "js/gallery3d.js")
+        self.assertContains(response, "three.module.min.js")
+        self.assertContains(response, "Classic gallery")
+        self.assertContains(response, "Cylindrical")
+        self.assertContains(response, "Spherical")
+        self.assertContains(response, "Simple cards")
+        self.assertContains(response, "Try 3D anyway")
+        self.assertContains(response, "showing classic cards below")
+
+        for title in ("Le Mans clay render", "Interior sketch", "Covered article"):
+            self.assertContains(response, title)
+        self.assertNotContains(response, "Article without a cover")
+        self.assertNotContains(response, "Secret covered render")
+        self.assertContains(response, "data-image-url=")
+
+    def test_gallery_3d_mode_switching_and_classic_redirect(self):
+        spherical = self.client.get(reverse("gallery_3d"), {"mode": "spherical"})
+        self.assertEqual(spherical.status_code, 200)
+        self.assertEqual(spherical.context["mode"], "spherical")
+        self.assertContains(spherical, 'data-mode="spherical"')
+        self.assertContains(spherical, 'href="/gallery-3d/?mode=cylindrical"')
+        self.assertContains(spherical, 'href="/gallery-3d/?mode=spherical"')
+
+        classic = self.client.get(reverse("gallery_3d"), {"mode": "classic"})
+        self.assertRedirects(classic, reverse("gallery"))
+
+        invalid = self.client.get(reverse("gallery_3d"), {"mode": "banana"})
+        self.assertEqual(invalid.status_code, 200)
+        self.assertEqual(invalid.context["mode"], "cylindrical")
+
+    def test_private_project_images_are_visible_only_to_owner(self):
+        url = reverse("gallery_3d")
+        anon = self.client.get(url)
+        self.assertNotContains(anon, "Secret covered render")
+        self.assertEqual(anon.context["total_posts"], 3)
+
+        self.client.force_login(self.reza)
+        other = self.client.get(url)
+        self.assertNotContains(other, "Secret covered render")
+        self.assertEqual(other.context["total_posts"], 3)
+
+        self.client.force_login(self.maya)
+        owner = self.client.get(url)
+        self.assertContains(owner, "Secret covered render")
+        self.assertEqual(owner.context["total_posts"], 4)
+
+    def test_classic_gallery_links_to_3d_page(self):
+        classic = self.client.get(reverse("gallery"))
+        self.assertContains(classic, reverse("gallery_3d"))
+        self.assertContains(classic, "3D Gallery")
+
+    def test_empty_gallery_3d_state(self):
+        # The 3D gallery is a public view, so clear the shared fixture posts
+        # inside this test transaction to check the empty state.
+        PostImage.objects.all().delete()
+        Post.objects.all().delete()
+        sara = User.objects.create_user("sara", password="design-pass-123")
+        self.client.force_login(sara)
+        response = self.client.get(reverse("gallery_3d"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["total_posts"], 0)
+        self.assertContains(response, "No designs with images yet")
+        self.assertContains(response, "Upload a design")
+
+    def test_gallery_3d_pagination_preserves_mode(self):
+        for index in range(13):
+            post = Post.objects.create(
+                author=self.maya,
+                kind="render3d",
+                title=f"Extra 3D design {index}",
+            )
+            PostImage.objects.create(
+                post=post,
+                image=make_image(f"extra-{index}.png", (100, 100 + index * 5, 220)),
+                order=0,
+            )
+        response = self.client.get(reverse("gallery_3d"), {"mode": "spherical"})
+        self.assertEqual(response.context["total_posts"], 16)
+        self.assertContains(response, 'href="?mode=spherical&amp;page=2"')
+
+        page_two = self.client.get(
+            reverse("gallery_3d"), {"mode": "spherical", "page": "2"}
+        )
+        self.assertEqual(len(page_two.context["page_obj"]), 4)
+        self.assertContains(page_two, 'href="?mode=spherical&amp;page=1"')

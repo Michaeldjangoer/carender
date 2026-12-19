@@ -14,6 +14,8 @@ from .models import Comment, Like, Post
 from .utils import delete_post_files
 
 POSTS_PER_PAGE = 12
+GALLERY_3D_PER_PAGE = 12
+GALLERY_3D_MODES = ("cylindrical", "spherical")
 MODEL_CONTENT_TYPES = {
     ".glb": "model/gltf-binary",
     ".gltf": "model/gltf+json",
@@ -73,6 +75,40 @@ def gallery(request):
             "selected_kind_label": selected_kind_label,
             "kind_choices": kind_choices,
             "is_filtered": bool(search_query or selected_kind),
+        },
+    )
+
+
+def gallery_3d(request):
+    """Optional 3D gallery page with classic cards as its server fallback.
+
+    Only posts with at least one image are shown; visibility rules are the
+    same as the classic gallery. The mode is also used by the mobile/weak
+    device fallback UI and by the lazy-loaded Three.js runtime.
+    """
+    requested_mode = request.GET.get("mode", "cylindrical").strip().lower()
+    if requested_mode == "classic":
+        return redirect("gallery")
+    mode = requested_mode if requested_mode in GALLERY_3D_MODES else "cylindrical"
+
+    posts = (
+        visible_posts(
+            request.user,
+            Post.objects.filter(images__isnull=False).distinct(),
+        )
+        .select_related("author", "author__profile", "project")
+        .prefetch_related("images")
+        .order_by("-created_at")
+    )
+    paginator = Paginator(posts, GALLERY_3D_PER_PAGE)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    return render(
+        request,
+        "posts/gallery_3d.html",
+        {
+            "page_obj": page_obj,
+            "total_posts": paginator.count,
+            "mode": mode,
         },
     )
 

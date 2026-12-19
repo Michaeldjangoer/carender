@@ -2258,3 +2258,238 @@ textarea.field-input {
     bottom: 58px;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Phase 2: optional 3D gallery page with classic fallback
+   -------------------------------------------------------------------------- */
+
+[hidden] {
+  display: none !important;
+}
+
+.eyebrow {
+  display: inline-block;
+  margin-bottom: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #b9c5ff;
+}
+
+.gallery3d-head {
+  align-items: flex-start;
+  margin-bottom: 22px;
+}
+
+.gallery-mode-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px;
+  border-radius: var(--radius-lg);
+  flex-shrink: 0;
+}
+
+.mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: rgba(243, 246, 255, 0.8);
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.mode-tab svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.mode-tab:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.mode-tab.is-active {
+  color: #fff;
+  background: linear-gradient(135deg, rgba(124, 108, 255, 0.88), rgba(72, 119, 255, 0.82));
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 20px rgba(72, 96, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.gallery3d-shell {
+  display: grid;
+  gap: 14px;
+}
+
+.gallery3d-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+}
+
+.gallery3d-toolbar-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gallery3d-mode-copy {
+  font-size: 0.86rem;
+}
+
+.gallery3d-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gallery3d-status {
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: var(--radius-md, 16px);
+  font-size: 0.88rem;
+  color: rgba(243, 246, 255, 0.88);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.gallery3d-status.is-error {
+  color: #ffd7d7;
+  background: rgba(92, 18, 32, 0.72);
+  border-color: rgba(255, 170, 180, 0.28);
+}
+
+.gallery3d-stage {
+  position: relative;
+  height: clamp(360px, 64vh, 640px);
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background:
+    radial-gradient(circle at 50% 48%, rgba(108, 128, 255, 0.24), transparent 52%),
+    radial-gradient(circle at 18% 18%, rgba(126, 240, 192, 0.08), transparent 36%),
+    linear-gradient(160deg, rgba(8, 12, 34, 0.94), rgba(14, 21, 52, 0.86));
+  box-shadow: var(--shadow);
+}
+
+.gallery3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+}
+
+.gallery3d-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.gallery3d-canvas:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(150, 170, 255, 0.95);
+}
+
+.gallery3d-instructions {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  color: rgba(243, 246, 255, 0.84);
+  background: rgba(8, 12, 34, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gallery3d-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: clamp(12px, 2vw, 20px);
+}
+
+.gallery3d-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  text-decoration: none;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.gallery3d-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.gallery3d-card-media {
+  display: block;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: rgba(8, 12, 34, 0.52);
+}
+
+.gallery3d-card-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gallery3d-card-copy {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px 14px;
+}
+
+.gallery3d-card-copy strong {
+  font-size: 0.95rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.gallery3d-card-copy .kind-badge {
+  justify-self: start;
+}
+
+#gallery-3d .pagination,
+.gallery3d-fallback .pagination {
+  margin-top: 20px;
+}
+
+@media (max-width: 720px) {
+  .gallery3d-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .gallery-mode-switch {
+    align-self: flex-start;
+  }
+
+  .gallery3d-stage {
+    height: clamp(320px, 56vh, 480px);
+  }
+}
