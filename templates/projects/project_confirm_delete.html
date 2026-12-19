@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ project.title }} — CDSM{% endblock %}
+
+{% block content %}
+  <div class="auth-wrap" style="align-items: start; padding-top: 8px;">
+    <section class="auth-card glass">
+      <div class="auth-head">
+        <h1>Delete this project?</h1>
+        <p>
+          <strong>{{ project.title }}</strong> and its {{ items|length }} item{{ items|length|pluralize }}
+          will be permanently deleted, including every uploaded image and project file.
+        </p>
+      </div>
+
+      {% if items %}
+        <ul class="delete-summary">
+          {% for item in items %}
+            <li>{{ item.title }} <span class="kind-badge">{{ item.get_kind_display }}</span></li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+
+      <form method="post">
+        {% csrf_token %}
+        <div class="form-actions">
+          <button type="submit" class="btn btn-danger btn-block">Yes, delete project</button>
+          <a class="btn btn-glass btn-block" href="{{ project.get_absolute_url }}">Cancel</a>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

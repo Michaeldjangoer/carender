@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}{{ project.title }} — Project — CDSM{% endblock %}
+{% block meta_description %}{{ project.title }} — a car-design project by {{ project.owner.profile.name }} on CDSM.{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    <a class="btn btn-glass btn-sm" href="{% url 'project_list' %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      All projects
+    </a>
+  </div>
+
+  <section class="project-head glass">
+    <div class="project-head-main">
+      <div class="badge-row">
+        <span class="kind-badge">Project</span>
+        {% if project.is_private %}
+          <span class="kind-badge badge-private">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+            Private
+          </span>
+        {% endif %}
+      </div>
+      <h1>{{ project.title }}</h1>
+      {% if project.summary %}
+        <p class="project-head-summary">{{ project.summary }}</p>
+      {% endif %}
+      <div class="author-row" style="margin-top: 16px;">
+        <a class="avatar-link" href="{% url 'profile' username=project.owner.username %}"
+           aria-label="View {{ project.owner.profile.name }}'s profile">
+          {% include "partials/avatar.html" with avatar_user=project.owner %}
+        </a>
+        <div>
+          <a class="author-name" href="{% url 'profile' username=project.owner.username %}">
+            {{ project.owner.profile.name }}
+          </a>
+          <span class="muted">@{{ project.owner.username }} &middot; Created {{ project.created_at|date:"M j, Y" }}</span>
+        </div>
+      </div>
+    </div>
+
+    {% if is_owner %}
+      <div class="project-head-actions">
+        <a class="btn btn-glass" href="{% url 'project_edit' slug=project.slug %}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          Edit project
+        </a>
+        <a class="btn btn-danger" href="{% url 'project_delete' slug=project.slug %}">Delete</a>
+      </div>
+    {% endif %}
+  </section>
+
+  {% if project.is_private %}
+    <p class="notice notice-private" role="note">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      Private project — only you can see this page and its items.
+    </p>
+  {% endif %}
+
+  <div class="section-head">
+    <h2>Project items</h2>
+    <span class="count-pill">{{ items|length }} item{{ items|length|pluralize }}</span>
+  </div>
+
+  {% if items %}
+    <div class="post-grid">
+      {% for post in items %}
+        {% include "posts/_post_card.html" %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-9 9"/></svg>
+      </div>
+      <h2>Nothing here yet</h2>
+      {% if is_owner %}
+        <p>Add renders, sketches, videos, articles, READMEs or 3D files to build this project.</p>
+      {% else %}
+        <p>{{ project.owner.profile.name }} hasn't added any items to this project yet.</p>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

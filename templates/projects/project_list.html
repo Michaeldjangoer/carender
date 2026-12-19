@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Projects — CDSM{% endblock %}
+
+{% block content %}
+  <section class="page-head">
+    <div>
+      <h1>Projects</h1>
+      <p class="muted">
+        Collections of car-design work: renders, sketches, videos, articles, READMEs and 3D files
+        gathered into one story.
+      </p>
+    </div>
+    <div class="hero-actions">
+      {% if user.is_authenticated %}
+        <a class="btn btn-primary" href="{% url 'project_create' %}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          New project
+        </a>
+      {% else %}
+        <a class="btn btn-primary" href="{% url 'register' %}">Create account to start a project</a>
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="section-head">
+    <h2>Public projects</h2>
+    <span class="count-pill">{{ total_projects }} project{{ total_projects|pluralize }}</span>
+  </div>
+
+  {% if page_obj.object_list %}
+    <div class="project-grid">
+      {% for project in page_obj %}
+        {% include "projects/_project_card.html" with project=project %}
+      {% endfor %}
+    </div>
+    {% include "partials/pagination.html" %}
+  {% else %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+      </div>
+      <h2>No projects yet</h2>
+      <p>Group a render, its sketches and README into one project — the first one is yours to create.</p>
+      {% if user.is_authenticated %}
+        <a class="btn btn-primary" href="{% url 'project_create' %}">Create a project</a>
+      {% else %}
+        <a class="btn btn-primary" href="{% url 'register' %}">Create an account</a>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

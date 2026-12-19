@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}{% if project %}Edit {{ project.title }}{% else %}New project{% endif %} — CDSM{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    {% if project %}
+      <a class="btn btn-glass btn-sm" href="{{ project.get_absolute_url }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        Back to project
+      </a>
+    {% else %}
+      <a class="btn btn-glass btn-sm" href="{% url 'project_list' %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        Back to projects
+      </a>
+    {% endif %}
+  </div>
+
+  <div class="auth-wrap" style="align-items: start; padding-top: 8px;">
+    <section class="auth-card wide glass">
+      <div class="auth-head">
+        <h1>{% if project %}Edit project{% else %}Start a new project{% endif %}</h1>
+        <p>Give your project a title and choose who can see it. You can add mixed content items next.</p>
+      </div>
+
+      <form method="post" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="form-errors">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        {% include "partials/field.html" with field=form.title %}
+        {% include "partials/field.html" with field=form.summary %}
+        {% include "partials/field.html" with field=form.visibility %}
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-block">{{ submit_label }}</button>
+          <a class="btn btn-glass btn-block"
+             href="{% if project %}{{ project.get_absolute_url }}{% else %}{% url 'project_list' %}{% endif %}">
+            Cancel
+          </a>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

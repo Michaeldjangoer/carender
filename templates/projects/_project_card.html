@@ -1,0 +1,46 @@
+{% with count=project.items.all|length %}
+<article class="project-card glass">
+  <a class="project-card-media" href="{{ project.get_absolute_url }}"
+     aria-label="Open project {{ project.title }}">
+    {% with cover=project.cover_image %}
+      {% if cover %}
+        <img src="{{ cover.image.url }}"
+             alt="{{ project.title }}"
+             loading="lazy"
+             decoding="async"
+             width="640"
+             height="420">
+      {% else %}
+        <span class="project-card-placeholder" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+        </span>
+      {% endif %}
+    {% endwith %}
+  </a>
+
+  <div class="project-card-body">
+    <div class="badge-row">
+      <span class="kind-badge">Project</span>
+      {% if project.is_private %}
+        <span class="kind-badge badge-private">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          Private
+        </span>
+      {% endif %}
+    </div>
+    <h3 class="project-card-title">
+      <a href="{{ project.get_absolute_url }}">{{ project.title }}</a>
+    </h3>
+    <p class="project-card-owner">
+      <a href="{% url 'profile' username=project.owner.username %}">{{ project.owner.profile.name }}</a>
+      <span class="muted">@{{ project.owner.username }}</span>
+    </p>
+    {% if project.summary %}
+      <p class="project-card-summary">{{ project.summary|truncatechars:150 }}</p>
+    {% endif %}
+    <p class="project-card-meta muted">
+      {{ count }} item{{ count|pluralize }} &middot; {{ project.created_at|date:"M j, Y" }}
+    </p>
+  </div>
+</article>
+{% endwith %}
