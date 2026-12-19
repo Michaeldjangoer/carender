@@ -3,64 +3,11 @@
 {% block title %}{{ profile_user.profile.name }} (@{{ profile_user.username }}) — CDSM{% endblock %}
 
 {% block content %}
-  <section class="profile-head glass">
-    <div class="profile-id">
-      {% include "partials/avatar.html" with avatar_user=profile_user avatar_class="avatar-lg" %}
-      <div>
-        <h1>{{ profile_user.profile.name }}</h1>
-        <p class="muted">
-          @{{ profile_user.username }}
-          &middot; Joined {{ profile_user.date_joined|date:"F Y" }}
-        </p>
-        {% if profile_user.profile.bio %}
-          <p class="profile-bio">{{ profile_user.profile.bio }}</p>
-        {% endif %}
-      </div>
-    </div>
-
-    <div class="profile-side">
-      <div class="profile-stats">
-        <div class="stat-pill">
-          <strong>{{ page_obj.paginator.count }}</strong>
-          <span>design{{ page_obj.paginator.count|pluralize }}</span>
-        </div>
-        <div class="stat-pill">
-          <strong>{{ followers_count }}</strong>
-          <span>follower{{ followers_count|pluralize }}</span>
-        </div>
-        <div class="stat-pill">
-          <strong>{{ following_count }}</strong>
-          <span>following</span>
-        </div>
-      </div>
-
-      <div class="profile-actions">
-        {% if is_self %}
-          <a class="btn btn-glass" href="{% url 'profile_edit' username=profile_user.username %}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            Edit profile
-          </a>
-          <a class="btn btn-primary" href="{% url 'post_create' %}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-            New design
-          </a>
-        {% elif user.is_authenticated %}
-          <form method="post" action="{% url 'toggle_follow' username=profile_user.username %}">
-            {% csrf_token %}
-            <button type="submit" class="btn {% if is_following %}btn-glass{% else %}btn-primary{% endif %}"
-                    aria-label="{% if is_following %}Unfollow {{ profile_user.profile.name }}{% else %}Follow {{ profile_user.profile.name }}{% endif %}">
-              {% if is_following %}Unfollow{% else %}Follow{% endif %}
-            </button>
-          </form>
-        {% else %}
-          <a class="btn btn-primary" href="{% url 'login' %}?next={{ request.path|urlencode }}">Log in to follow</a>
-        {% endif %}
-      </div>
-    </div>
-  </section>
+  {% include "accounts/_profile_header.html" %}
 
   <div class="section-head">
     <h2>Designs by {{ profile_user.profile.name }}</h2>
+    {% if total_posts %}<span class="count-pill">{{ total_posts }} design{{ total_posts|pluralize }}</span>{% endif %}
   </div>
 
   {% if page_obj.object_list %}

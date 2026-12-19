@@ -1,10 +1,12 @@
 import os
+from urllib.parse import urlsplit
 
 from django import forms
 from django.conf import settings
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
+from django.db.models.fields.files import FieldFile
 
 from .models import Profile
 
@@ -72,6 +74,11 @@ class AvatarClearableInput(forms.ClearableFileInput):
     clear_checkbox_label = "Remove current avatar"
 
 
+class ResumeClearableInput(forms.ClearableFileInput):
+    template_name = "widgets/avatar_input.html"
+    clear_checkbox_label = "Remove current resume PDF"
+
+
 class ProfileForm(forms.ModelForm):
     avatar = forms.ImageField(
         required=False,
@@ -85,10 +92,53 @@ class ProfileForm(forms.ModelForm):
         ),
         help_text="JPG, PNG, WebP or GIF, up to 2 MB. A square image works best.",
     )
+    resume_file = forms.FileField(
+        required=False,
+        label="Resume PDF (optional)",
+        widget=ResumeClearableInput(
+            attrs={
+                "id": "id_resume_file",
+                "class": "visually-hidden-file",
+                "accept": ".pdf,application/pdf",
+            }
+        ),
+        help_text="Upload a PDF resume, up to 5 MB.",
+    )
 
     class Meta:
         model = Profile
-        fields = ("display_name", "bio", "avatar")
+        fields = (
+            "display_name",
+            "headline",
+            "bio",
+            "location",
+            "website",
+            "avatar",
+            "resume",
+            "resume_file",
+        )
+        field_order = [
+            "avatar",
+            "display_name",
+            "headline",
+            "bio",
+            "location",
+            "website",
+            "resume",
+            "resume_file",
+        ]
+        labels = {
+            "headline": "Headline",
+            "location": "Location",
+            "website": "Website or portfolio",
+            "resume": "Resume (Markdown)",
+        }
+        help_texts = {
+            "headline": "A short line under your name, e.g. Concept car designer & 3D artist.",
+            "location": "City or country — optional.",
+            "website": "Portfolio, ArtStation, Behance or LinkedIn. Must start with http:// or https://.",
+            "resume": "Write your experience, skills and contact in Markdown: headings, lists, links and bold text are supported.",
+        }
         widgets = {
             "display_name": forms.TextInput(
                 attrs={
@@ -97,12 +147,41 @@ class ProfileForm(forms.ModelForm):
                     "placeholder": "How your name appears on CDSM",
                 }
             ),
+            "headline": forms.TextInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "maxlength": 120,
+                    "placeholder": "Concept car designer & 3D artist",
+                }
+            ),
             "bio": forms.Textarea(
                 attrs={
                     "class": INPUT_CLASS,
                     "rows": 4,
                     "maxlength": 500,
                     "placeholder": "What you design, tools you use, where you're based…",
+                }
+            ),
+            "location": forms.TextInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "maxlength": 100,
+                    "placeholder": "Tehran, Iran",
+                }
+            ),
+            "website": forms.URLInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "maxlength": 200,
+                    "placeholder": "https://your-portfolio.example",
+                    "inputmode": "url",
+                }
+            ),
+            "resume": forms.Textarea(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "rows": 10,
+                    "placeholder": "## Experience\n\n- 2024–present: Concept designer at …\n\n## Skills\n\nBlender, Photoshop, …",
                 }
             ),
         }
@@ -124,3 +203,40 @@ class ProfileForm(forms.ModelForm):
             limit_mb = settings.MAX_AVATAR_SIZE // (1024 * 1024)
             raise ValidationError(f"Avatars must be {limit_mb} MB or smaller.")
         return avatar
+
+    def clean_website(self):
+        website = (self.cleaned_data.get("website") or "").strip()
+        if not website:
+            return ""
+        parsed = urlsplit(website)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            raise ValidationError("Enter a valid URL starting with http:// or https://.")
+        return website
+
+    def clean_resume_file(self):
+        resume_file = self.cleaned_data.get("resume_file")
+        if not resume_file:
+            return resume_file
+        # Existing stored files were validated when uploaded; don't touch
+        # storage on every profile edit.
+        if isinstance(resume_file, FieldFile):
+            return resume_file
+
+        name = getattr(resume_file, "name", "") or ""
+        ext = os.path.splitext(name)[1].lower()
+        if ext != ".pdf":
+            raise ValidationError("Resume must be a PDF file.")
+
+        if getattr(resume_file, "size", 0) > settings.MAX_RESUME_SIZE:
+            limit_mb = settings.MAX_RESUME_SIZE // (1024 * 1024)
+            raise ValidationError(f"Resume PDFs must be {limit_mb} MB or smaller.")
+
+        try:
+            resume_file.seek(0)
+            header = resume_file.read(5)
+            resume_file.seek(0)
+        except (OSError, ValueError):
+            header = b""
+        if header != b"%PDF-":
+            raise ValidationError("Resume must be a valid PDF file.")
+        return resume_file

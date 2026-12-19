@@ -40,7 +40,37 @@
         </div>
 
         {% include "partials/field.html" with field=form.display_name %}
+        {% include "partials/field.html" with field=form.headline %}
         {% include "partials/field.html" with field=form.bio %}
+        {% include "partials/field.html" with field=form.location %}
+        {% include "partials/field.html" with field=form.website %}
+
+        <div class="form-section-head">
+          <h2>Resume</h2>
+          <p class="muted">Shown on the Resume tab of your public profile.</p>
+        </div>
+
+        <div class="form-group">
+          <label for="{{ form.resume.id_for_label }}">{{ form.resume.label }}</label>
+          {{ form.resume }}
+          {% if form.resume.help_text %}<div class="helptext">{{ form.resume.help_text }}</div>{% endif %}
+          {{ form.resume.errors }}
+        </div>
+
+        <div class="form-group">
+          <label for="{{ form.resume_file.id_for_label }}">{{ form.resume_file.label }}</label>
+          {% if profile_user.profile.resume_file %}
+            <p class="current-file">
+              <a href="{{ profile_user.profile.resume_file.url }}" target="_blank" rel="noopener noreferrer">Current resume PDF</a>
+            </p>
+          {% endif %}
+          <div class="avatar-edit-controls">
+            <label class="btn btn-glass btn-sm" for="{{ form.resume_file.id_for_label }}">Choose PDF</label>
+            {{ form.resume_file }}
+            {% if form.resume_file.help_text %}<div class="helptext">{{ form.resume_file.help_text }}</div>{% endif %}
+          </div>
+          {{ form.resume_file.errors }}
+        </div>
 
         <div class="form-actions">
           <button type="submit" class="btn btn-primary btn-block">Save changes</button>

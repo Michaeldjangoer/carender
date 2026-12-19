@@ -8,5 +8,10 @@ urlpatterns = [
     path("logout/", views.CDSMLogoutView.as_view(), name="logout"),
     path("u/<str:username>/edit/", views.profile_edit, name="profile_edit"),
     path("u/<str:username>/follow/", views.toggle_follow, name="toggle_follow"),
+    path("u/<str:username>/projects/", views.profile_projects, name="profile_projects"),
+    path("u/<str:username>/articles/", views.profile_articles, name="profile_articles"),
+    path("u/<str:username>/videos/", views.profile_videos, name="profile_videos"),
+    path("u/<str:username>/files/", views.profile_files, name="profile_files"),
+    path("u/<str:username>/resume/", views.profile_resume, name="profile_resume"),
     path("u/<str:username>/", views.profile, name="profile"),
 ]

@@ -10,6 +10,7 @@ from django.urls import reverse
 from PIL import Image
 
 from posts.models import Post
+from projects.models import Project
 
 from .models import Follow
 
@@ -406,3 +407,386 @@ class ProfileEditTests(TestCase):
         other = self.client.get(reverse("profile", args=["reza"]))
         self.assertNotContains(other, self.edit_url("maya"))
         self.assertNotContains(other, self.edit_url("reza"))
+
+    def test_edit_page_renders_new_profile_fields(self):
+        self.client.force_login(self.maya)
+        response = self.client.get(self.edit_url())
+        for field_id in (
+            "id_headline",
+            "id_location",
+            "id_website",
+            "id_resume",
+            "id_resume_file",
+        ):
+            self.assertContains(response, f'id="{field_id}"')
+        self.assertContains(response, "Resume PDF")
+        self.assertContains(response, "Choose PDF")
+
+    def test_update_headline_location_website_and_resume(self):
+        self.client.force_login(self.maya)
+        response = self.client.post(
+            self.edit_url(),
+            {
+                "display_name": "Maya F.",
+                "headline": "Concept car designer & 3D artist",
+                "bio": "Based in Tehran.",
+                "location": "Tehran, Iran",
+                "website": "https://maya.example/portfolio",
+                "resume": "## Experience\n\n**Blender** modeling and Cycles lighting.",
+            },
+        )
+        self.assertRedirects(response, reverse("profile", args=["maya"]))
+        self.maya.profile.refresh_from_db()
+        self.assertEqual(self.maya.profile.headline, "Concept car designer & 3D artist")
+        self.assertEqual(self.maya.profile.location, "Tehran, Iran")
+        self.assertEqual(self.maya.profile.website, "https://maya.example/portfolio")
+        self.assertIn("## Experience", self.maya.profile.resume)
+
+        overview = self.client.get(reverse("profile", args=["maya"]))
+        self.assertContains(overview, "Concept car designer &amp; 3D artist")
+        self.assertContains(overview, "Tehran, Iran")
+        self.assertContains(overview, 'href="https://maya.example/portfolio"')
+        self.assertContains(overview, 'rel="noopener noreferrer"')
+        self.assertContains(overview, reverse("profile_resume", args=["maya"]))
+
+        resume = self.client.get(reverse("profile_resume", args=["maya"]))
+        self.assertContains(resume, "<h2>Experience</h2>")
+        self.assertContains(resume, "<strong>Blender</strong>")
+        self.assertTrue(resume.context["has_resume"])
+
+    def test_resume_markdown_is_sanitized(self):
+        self.client.force_login(self.maya)
+        self.client.post(
+            self.edit_url(),
+            {
+                "display_name": "Maya Designs",
+                "resume": "## Skills\n\n<script>alert('xss')</script>\n\n- Blender",
+            },
+        )
+        resume = self.client.get(reverse("profile_resume", args=["maya"]))
+        self.assertContains(resume, "<h2>Skills</h2>")
+        self.assertContains(resume, "<li>Blender</li>")
+        self.assertNotContains(resume, "<script>alert")
+        self.assertNotContains(resume, "alert(")
+
+    def test_website_requires_http_or_https(self):
+        self.client.force_login(self.maya)
+        for bad in ("ftp://maya.example", "javascript:alert(1)"):
+            with self.subTest(url=bad):
+                response = self.client.post(
+                    self.edit_url(),
+                    {"display_name": "Maya Designs", "website": bad},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "valid URL")
+                self.maya.profile.refresh_from_db()
+                self.assertEqual(self.maya.profile.website, "")
+
+    def test_headline_over_max_length_rejected(self):
+        self.client.force_login(self.maya)
+        response = self.client.post(
+            self.edit_url(),
+            {"display_name": "Maya Designs", "headline": "x" * 121},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.maya.profile.refresh_from_db()
+        self.assertEqual(self.maya.profile.headline, "")
+
+    def test_upload_pdf_resume_and_show_on_resume_tab(self):
+        self.client.force_login(self.maya)
+        pdf = SimpleUploadedFile(
+            "maya-resume.pdf",
+            b"%PDF-1.4\n%fake test pdf\n%%EOF\n",
+            content_type="application/pdf",
+        )
+        response = self.client.post(
+            self.edit_url(),
+            {"display_name": "Maya Designs", "resume_file": pdf},
+        )
+        self.assertRedirects(response, reverse("profile", args=["maya"]))
+        self.maya.profile.refresh_from_db()
+        self.assertTrue(self.maya.profile.resume_file)
+        self.assertTrue(self.maya.profile.resume_file.name.startswith("resumes/"))
+        self.assertTrue(self.maya.profile.resume_file.name.endswith(".pdf"))
+
+        resume = self.client.get(reverse("profile_resume", args=["maya"]))
+        self.assertContains(resume, "Download resume (PDF)")
+        self.assertContains(resume, self.maya.profile.resume_file.url)
+        self.assertTrue(resume.context["has_resume"])
+
+        edit_page = self.client.get(self.edit_url())
+        self.assertContains(edit_page, "Current resume PDF")
+        self.assertContains(edit_page, "Remove current resume PDF")
+
+    def test_non_pdf_resume_extension_rejected(self):
+        self.client.force_login(self.maya)
+        upload = SimpleUploadedFile("resume.txt", b"%PDF-1.4 test")
+        response = self.client.post(
+            self.edit_url(),
+            {"display_name": "Maya Designs", "resume_file": upload},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Resume must be a PDF file.")
+        self.maya.profile.refresh_from_db()
+        self.assertFalse(self.maya.profile.resume_file)
+
+    def test_fake_pdf_resume_rejected(self):
+        self.client.force_login(self.maya)
+        upload = SimpleUploadedFile("resume.pdf", b"this is not a pdf")
+        response = self.client.post(
+            self.edit_url(),
+            {"display_name": "Maya Designs", "resume_file": upload},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Resume must be a valid PDF file.")
+        self.maya.profile.refresh_from_db()
+        self.assertFalse(self.maya.profile.resume_file)
+
+    @override_settings(MAX_RESUME_SIZE=64)
+    def test_oversize_resume_rejected(self):
+        self.client.force_login(self.maya)
+        upload = SimpleUploadedFile("resume.pdf", b"%PDF-" + b"x" * 100)
+        response = self.client.post(
+            self.edit_url(),
+            {"display_name": "Maya Designs", "resume_file": upload},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Resume PDFs must be")
+        self.maya.profile.refresh_from_db()
+        self.assertFalse(self.maya.profile.resume_file)
+
+    def test_remove_current_resume_pdf(self):
+        self.client.force_login(self.maya)
+        self.client.post(
+            self.edit_url(),
+            {
+                "display_name": "Maya Designs",
+                "resume_file": SimpleUploadedFile("resume.pdf", b"%PDF-1.4 data"),
+            },
+        )
+        self.maya.profile.refresh_from_db()
+        self.assertTrue(self.maya.profile.resume_file)
+
+        response = self.client.post(
+            self.edit_url(),
+            {
+                "display_name": "Maya Designs",
+                "resume_file-clear": "on",
+            },
+        )
+        self.assertRedirects(response, reverse("profile", args=["maya"]))
+        self.maya.profile.refresh_from_db()
+        self.assertFalse(self.maya.profile.resume_file)
+
+
+class ProfileTabsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.maya.profile.display_name = "Maya Designs"
+        cls.maya.profile.save()
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+
+        cls.post_3d = Post.objects.create(
+            author=cls.maya, kind="render3d", title="3D render study"
+        )
+        cls.post_2d = Post.objects.create(
+            author=cls.maya, kind="render2d", title="2D render study"
+        )
+        cls.post_sketch = Post.objects.create(
+            author=cls.maya, kind="sketch", title="Sketch study"
+        )
+        cls.article = Post.objects.create(
+            author=cls.maya,
+            kind="article",
+            title="Article about aero",
+            body="## Aero\n\nDownforce notes.",
+        )
+        cls.readme = Post.objects.create(
+            author=cls.maya,
+            kind="readme",
+            title="README for build",
+            body="## Setup\n\nOpen the file.",
+        )
+        cls.video = Post.objects.create(
+            author=cls.maya,
+            kind="video",
+            title="Modeling timelapse",
+            video_url="https://www.youtube.com/watch?v=abc",
+        )
+        cls.file_post = Post.objects.create(
+            author=cls.maya,
+            kind="file",
+            title="3D model download",
+            external_url="https://example.com/model",
+        )
+
+        cls.public_project = Project.objects.create(
+            owner=cls.maya, title="Public Build", visibility="public"
+        )
+        cls.private_project = Project.objects.create(
+            owner=cls.maya, title="Secret Build", visibility="private"
+        )
+        cls.private_render = Post.objects.create(
+            author=cls.maya,
+            project=cls.private_project,
+            kind="render3d",
+            title="Private render",
+        )
+        cls.private_article = Post.objects.create(
+            author=cls.maya,
+            project=cls.private_project,
+            kind="article",
+            title="Secret article",
+            body="Private notes.",
+        )
+        cls.reza_private_project = Project.objects.create(
+            owner=cls.reza, title="Reza Secret Build", visibility="private"
+        )
+
+    def test_overview_shows_visual_kinds_and_all_tab_links(self):
+        response = self.client.get(reverse("profile", args=["maya"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["section"], "overview")
+        for title in ("3D render study", "2D render study", "Sketch study"):
+            self.assertContains(response, title)
+        for title in (
+            "Article about aero",
+            "README for build",
+            "Modeling timelapse",
+            "3D model download",
+            "Private render",
+        ):
+            self.assertNotContains(response, title)
+
+        for url_name in (
+            "profile",
+            "profile_projects",
+            "profile_articles",
+            "profile_videos",
+            "profile_files",
+            "profile_resume",
+        ):
+            self.assertContains(response, reverse(url_name, args=["maya"]))
+        for label in ("Overview", "Projects", "Articles", "Videos", "3D Files", "Resume"):
+            self.assertContains(response, label)
+        self.assertContains(response, 'aria-current="page"')
+
+        self.assertEqual(response.context["design_count"], 3)
+        self.assertEqual(response.context["projects_count"], 1)
+        self.assertEqual(response.context["articles_count"], 2)
+        self.assertEqual(response.context["videos_count"], 1)
+        self.assertEqual(response.context["files_count"], 1)
+
+    def test_projects_tab_public_and_private_visibility(self):
+        url = reverse("profile_projects", args=["maya"])
+        anon = self.client.get(url)
+        self.assertEqual(anon.status_code, 200)
+        self.assertEqual(anon.context["section"], "projects")
+        self.assertContains(anon, "Public Build")
+        self.assertNotContains(anon, "Secret Build")
+        self.assertNotContains(anon, "Reza Secret Build")
+        self.assertEqual(anon.context["total_projects"], 1)
+
+        self.client.force_login(self.reza)
+        other = self.client.get(url)
+        self.assertContains(other, "Public Build")
+        self.assertNotContains(other, "Secret Build")
+
+        self.client.force_login(self.maya)
+        owner = self.client.get(url)
+        self.assertContains(owner, "Public Build")
+        self.assertContains(owner, "Secret Build")
+        self.assertContains(owner, "Private")
+        self.assertNotContains(owner, "Reza Secret Build")
+        self.assertEqual(owner.context["total_projects"], 2)
+
+    def test_articles_tab_lists_articles_and_readmes(self):
+        self.client.force_login(self.reza)
+        response = self.client.get(reverse("profile_articles", args=["maya"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["section"], "articles")
+        self.assertEqual(response.context["total_posts"], 2)
+        self.assertContains(response, "Article about aero")
+        self.assertContains(response, "README for build")
+        self.assertContains(response, "Articles &amp; READMEs by Maya Designs")
+        self.assertNotContains(response, "3D render study")
+        self.assertNotContains(response, "Modeling timelapse")
+        self.assertNotContains(response, "Secret article")
+
+        self.client.force_login(self.maya)
+        own = self.client.get(reverse("profile_articles", args=["maya"]))
+        self.assertContains(own, "Secret article")
+        self.assertEqual(own.context["total_posts"], 3)
+
+    def test_videos_tab_lists_only_videos(self):
+        response = self.client.get(reverse("profile_videos", args=["maya"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["section"], "videos")
+        self.assertEqual(response.context["total_posts"], 1)
+        self.assertContains(response, "Modeling timelapse")
+        self.assertContains(response, "Videos by Maya Designs")
+        self.assertNotContains(response, "Article about aero")
+        self.assertNotContains(response, "3D model download")
+
+    def test_files_tab_lists_only_3d_files(self):
+        response = self.client.get(reverse("profile_files", args=["maya"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["section"], "files")
+        self.assertEqual(response.context["total_posts"], 1)
+        self.assertContains(response, "3D model download")
+        self.assertContains(response, "3D Files by Maya Designs")
+        self.assertContains(response, "3D File")
+        self.assertNotContains(response, "Article about aero")
+
+    def test_resume_tab_empty_state_and_markdown(self):
+        anon = self.client.get(reverse("profile_resume", args=["maya"]))
+        self.assertEqual(anon.status_code, 200)
+        self.assertEqual(anon.context["section"], "resume")
+        self.assertFalse(anon.context["has_resume"])
+        self.assertContains(anon, "No resume yet")
+        self.assertNotContains(anon, "Edit profile")
+
+        self.client.force_login(self.maya)
+        own_empty = self.client.get(reverse("profile_resume", args=["maya"]))
+        self.assertContains(own_empty, "No resume yet")
+        self.assertContains(own_empty, reverse("profile_edit", args=["maya"]))
+
+        self.maya.profile.resume = "## Experience\n\n- **Blender** artist"
+        self.maya.profile.save()
+        response = self.client.get(reverse("profile_resume", args=["maya"]))
+        self.assertTrue(response.context["has_resume"])
+        self.assertContains(response, "<h2>Experience</h2>")
+        self.assertContains(response, "<strong>Blender</strong>")
+        self.assertContains(response, "tab-dot")
+
+    def test_empty_section_states(self):
+        sara = User.objects.create_user("sara", password="design-pass-123")
+        self.client.force_login(sara)
+        for url_name, expected in (
+            ("profile", "No designs yet"),
+            ("profile_projects", "No projects yet"),
+            ("profile_articles", "No articles yet"),
+            ("profile_videos", "No videos yet"),
+            ("profile_files", "No 3D files yet"),
+            ("profile_resume", "No resume yet"),
+        ):
+            with self.subTest(section=url_name):
+                response = self.client.get(reverse(url_name, args=["sara"]))
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, expected)
+                self.assertNotContains(response, "3D render study")
+
+    def test_unknown_profile_section_is_404(self):
+        for url_name in (
+            "profile_projects",
+            "profile_articles",
+            "profile_videos",
+            "profile_files",
+            "profile_resume",
+        ):
+            with self.subTest(url_name=url_name):
+                self.assertEqual(
+                    self.client.get(reverse(url_name, args=["nobody"])).status_code,
+                    404,
+                )

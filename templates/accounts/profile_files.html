@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}3D Files by {{ profile_user.profile.name }} — CDSM{% endblock %}
+
+{% block content %}
+  {% include "accounts/_profile_header.html" %}
+
+  <div class="section-head">
+    <h2>3D Files by {{ profile_user.profile.name }}</h2>
+    {% if total_posts %}<span class="count-pill">{{ total_posts }} file{{ total_posts|pluralize }}</span>{% endif %}
+  </div>
+
+  {% if page_obj.object_list %}
+    <div class="post-grid">
+      {% for post in page_obj %}
+        {% include "posts/_post_card.html" %}
+      {% endfor %}
+    </div>
+    {% include "partials/pagination.html" %}
+  {% else %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5"/><path d="M12 12v9"/></svg>
+      </div>
+      <h2>No 3D files yet</h2>
+      {% if is_self %}
+        <p>Share a downloadable .blend, .glb, .obj or .fbx — or link an external 3D model page.</p>
+        <a class="btn btn-primary" href="{% url 'post_create' %}">Upload a 3D file</a>
+      {% else %}
+        <p>{{ profile_user.profile.name }} hasn't shared any 3D files yet.</p>
+        <a class="btn btn-glass" href="{% url 'gallery' %}">Back to Gallery</a>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

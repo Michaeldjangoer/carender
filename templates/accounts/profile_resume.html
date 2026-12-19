@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% load cdsm_markdown %}
+
+{% block title %}Resume — {{ profile_user.profile.name }} — CDSM{% endblock %}
+
+{% block content %}
+  {% include "accounts/_profile_header.html" %}
+
+  <div class="section-head">
+    <h2>Resume</h2>
+    {% if has_resume %}<span class="count-pill">Available</span>{% endif %}
+  </div>
+
+  {% if profile_user.profile.resume_file %}
+    <div class="panel glass resume-file-panel">
+      <div class="download-card">
+        <div class="file-info">
+          <span class="muted">PDF resume</span>
+          <span class="file-name">Resume — {{ profile_user.profile.name }}</span>
+        </div>
+        <a class="btn btn-primary" href="{{ profile_user.profile.resume_file.url }}" target="_blank" rel="noopener noreferrer">
+          Download resume (PDF)
+        </a>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if profile_user.profile.resume %}
+    <article class="panel glass prose-panel resume-panel" aria-label="Resume">
+      <div class="prose">{{ profile_user.profile.resume|markdown }}</div>
+    </article>
+  {% endif %}
+
+  {% if not has_resume %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6Z"/><path d="M15 3v4h4"/><path d="M9 12h7"/><path d="M9 16h7"/></svg>
+      </div>
+      <h2>No resume yet</h2>
+      {% if is_self %}
+        <p>Add a Markdown resume or upload a PDF in your profile settings.</p>
+        <a class="btn btn-primary" href="{% url 'profile_edit' username=profile_user.username %}">Edit profile</a>
+      {% else %}
+        <p>{{ profile_user.profile.name }} hasn't added a resume yet.</p>
+        <a class="btn btn-glass" href="{% url 'gallery' %}">Back to Gallery</a>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

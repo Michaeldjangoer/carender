@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Projects by {{ profile_user.profile.name }} — CDSM{% endblock %}
+
+{% block content %}
+  {% include "accounts/_profile_header.html" %}
+
+  <div class="section-head">
+    <h2>Projects by {{ profile_user.profile.name }}</h2>
+    {% if total_projects %}<span class="count-pill">{{ total_projects }} project{{ total_projects|pluralize }}</span>{% endif %}
+  </div>
+
+  {% if page_obj.object_list %}
+    <div class="project-grid">
+      {% for project in page_obj %}
+        {% include "projects/_project_card.html" with project=project %}
+      {% endfor %}
+    </div>
+    {% include "partials/pagination.html" %}
+  {% else %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+      </div>
+      <h2>No projects yet</h2>
+      {% if is_self %}
+        <p>Group renders, sketches, videos, articles, READMEs and 3D files into a project that tells the whole story.</p>
+        <a class="btn btn-primary" href="{% url 'project_create' %}">Start a project</a>
+      {% else %}
+        <p>{{ profile_user.profile.name }} hasn't shared any projects yet.</p>
+        <a class="btn btn-glass" href="{% url 'gallery' %}">Back to Gallery</a>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

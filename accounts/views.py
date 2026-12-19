@@ -5,17 +5,23 @@ from django.contrib.auth.models import User
 from django.contrib.auth.views import LoginView, LogoutView
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Count
+from django.db.models import Count, Prefetch
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from posts.access import visible_posts
+from posts.access import visible_posts, visible_projects
 from posts.models import Post
+from projects.models import Project
 
 from .forms import ProfileForm, RegisterForm, StyledLoginForm
 from .models import Follow
 
 POSTS_PER_PAGE = 12
+
+VISUAL_KINDS = ("render3d", "render2d", "sketch")
+ARTICLE_KINDS = ("article", "readme")
+FILE_KINDS = ("file",)
+VIDEO_KINDS = ("video",)
 
 
 def register(request):
@@ -49,12 +55,63 @@ class CDSMLogoutView(LogoutView):
     next_page = "gallery"
 
 
-def profile(request, username):
-    profile_user = get_object_or_404(
+# ---------------------------------------------------------------------------
+# Profile sections/tabs
+# ---------------------------------------------------------------------------
+
+
+def _get_profile_user(username):
+    return get_object_or_404(
         User.objects.select_related("profile"), username=username
     )
-    posts = (
-        visible_posts(request.user, Post.objects.filter(author=profile_user))
+
+
+def _profile_context(request, profile_user, section):
+    """Shared header/tabs context for every profile section."""
+    is_self = request.user.is_authenticated and request.user == profile_user
+    is_following = (
+        request.user.is_authenticated
+        and not is_self
+        and Follow.objects.filter(
+            follower=request.user, following=profile_user
+        ).exists()
+    )
+
+    visible_qs = visible_posts(request.user, Post.objects.filter(author=profile_user))
+    # Clear default ordering so the GROUP BY only groups by kind.
+    kind_counts = {
+        row["kind"]: row["total"]
+        for row in visible_qs.order_by()
+        .values("kind")
+        .annotate(total=Count("id"))
+    }
+    projects_count = visible_projects(
+        request.user, Project.objects.filter(owner=profile_user)
+    ).count()
+    profile = profile_user.profile
+
+    return {
+        "profile_user": profile_user,
+        "section": section,
+        "is_self": is_self,
+        "is_following": is_following,
+        "followers_count": profile_user.followers.count(),
+        "following_count": profile_user.following.count(),
+        "design_count": sum(kind_counts.get(kind, 0) for kind in VISUAL_KINDS),
+        "projects_count": projects_count,
+        "articles_count": sum(kind_counts.get(kind, 0) for kind in ARTICLE_KINDS),
+        "videos_count": kind_counts.get("video", 0),
+        "files_count": kind_counts.get("file", 0),
+        "has_resume": bool(profile.resume.strip() or profile.resume_file),
+    }
+
+
+def _profile_posts_queryset(request, profile_user, kinds):
+    return (
+        visible_posts(
+            request.user,
+            Post.objects.filter(author=profile_user, kind__in=kinds),
+        )
         .select_related("project")
         .prefetch_related("images")
         .annotate(
@@ -64,28 +121,84 @@ def profile(request, username):
         .order_by("-created_at")
     )
 
+
+def _render_post_section(request, username, section, kinds, template):
+    profile_user = _get_profile_user(username)
+    context = _profile_context(request, profile_user, section)
+    posts = _profile_posts_queryset(request, profile_user, kinds)
     paginator = Paginator(posts, POSTS_PER_PAGE)
-    page_obj = paginator.get_page(request.GET.get("page"))
+    context["page_obj"] = paginator.get_page(request.GET.get("page"))
+    context["total_posts"] = paginator.count
+    return render(request, template, context)
 
-    is_self = request.user.is_authenticated and request.user == profile_user
-    is_following = (
-        request.user.is_authenticated
-        and not is_self
-        and Follow.objects.filter(follower=request.user, following=profile_user).exists()
-    )
 
-    return render(
+def profile(request, username):
+    """Overview tab: the designer's visual work (3D/2D renders, sketches)."""
+    return _render_post_section(
         request,
+        username,
+        "overview",
+        VISUAL_KINDS,
         "accounts/profile.html",
-        {
-            "profile_user": profile_user,
-            "page_obj": page_obj,
-            "is_self": is_self,
-            "is_following": is_following,
-            "followers_count": profile_user.followers.count(),
-            "following_count": profile_user.following.count(),
-        },
     )
+
+
+def profile_projects(request, username):
+    profile_user = _get_profile_user(username)
+    context = _profile_context(request, profile_user, "projects")
+    projects = (
+        visible_projects(request.user, Project.objects.filter(owner=profile_user))
+        .select_related("owner", "owner__profile")
+        .prefetch_related(
+            Prefetch(
+                "items",
+                queryset=Post.objects.order_by(
+                    "order_in_project", "created_at", "id"
+                ).prefetch_related("images"),
+            )
+        )
+        .order_by("-created_at")
+    )
+    paginator = Paginator(projects, POSTS_PER_PAGE)
+    context["page_obj"] = paginator.get_page(request.GET.get("page"))
+    context["total_projects"] = paginator.count
+    return render(request, "accounts/profile_projects.html", context)
+
+
+def profile_files(request, username):
+    return _render_post_section(
+        request,
+        username,
+        "files",
+        FILE_KINDS,
+        "accounts/profile_files.html",
+    )
+
+
+def profile_articles(request, username):
+    return _render_post_section(
+        request,
+        username,
+        "articles",
+        ARTICLE_KINDS,
+        "accounts/profile_articles.html",
+    )
+
+
+def profile_videos(request, username):
+    return _render_post_section(
+        request,
+        username,
+        "videos",
+        VIDEO_KINDS,
+        "accounts/profile_videos.html",
+    )
+
+
+def profile_resume(request, username):
+    profile_user = _get_profile_user(username)
+    context = _profile_context(request, profile_user, "resume")
+    return render(request, "accounts/profile_resume.html", context)
 
 
 @login_required

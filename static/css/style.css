@@ -1942,3 +1942,153 @@ textarea.field-input {
   background: rgba(255, 255, 255, 0.16);
   margin: 1.4em 0;
 }
+
+/* --------------------------------------------------------------------------
+   Phase 1.5: profile headline, website and section tabs
+   -------------------------------------------------------------------------- */
+
+.profile-headline {
+  margin: 2px 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: rgba(243, 246, 255, 0.92);
+  overflow-wrap: anywhere;
+}
+
+.profile-website {
+  margin: 8px 0 0;
+  font-size: 0.88rem;
+}
+
+.profile-website a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #b7c4ff;
+  text-decoration: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.profile-website a:hover {
+  color: #fff;
+  text-decoration: underline;
+}
+
+.profile-website svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.profile-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px;
+  margin: 0 0 clamp(18px, 2.4vw, 26px);
+  border-radius: var(--radius-lg);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.profile-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.profile-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: rgba(243, 246, 255, 0.78);
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.profile-tab:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.profile-tab.is-active {
+  color: #fff;
+  background: linear-gradient(135deg, rgba(124, 108, 255, 0.88), rgba(72, 119, 255, 0.82));
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 20px rgba(72, 96, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.5;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.profile-tab.is-active .tab-count {
+  background: rgba(8, 12, 36, 0.35);
+}
+
+.tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #7ef0c0;
+  box-shadow: 0 0 0 2px rgba(126, 240, 192, 0.22);
+}
+
+.form-section-head {
+  margin: 26px 0 14px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.form-section-head h2 {
+  font-size: 1.08rem;
+  margin: 0 0 4px;
+}
+
+.form-section-head p {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.current-file {
+  margin: 0 0 10px;
+  font-size: 0.88rem;
+}
+
+.current-file a {
+  color: #b7c4ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.resume-file-panel {
+  margin-bottom: 18px;
+}
+
+.resume-file-panel .download-card {
+  margin: 0;
+}
+
+.resume-panel {
+  margin-top: 0;
+}
+
+.resume-panel + .resume-panel {
+  margin-top: 18px;
+}
