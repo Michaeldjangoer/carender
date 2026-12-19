@@ -8,6 +8,14 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
+from marketplace.access import (
+    can_access_post_content,
+    can_access_product,
+    can_list_post_for_sale,
+    has_purchased,
+    product_for_post,
+)
+
 from .access import can_view_post, visible_posts
 from .forms import CommentForm, PostForm
 from .models import Comment, Like, Post
@@ -129,6 +137,10 @@ def post_detail(request, pk):
         and Like.objects.filter(user=request.user, post=post).exists()
     )
     comments = list(post.comments.select_related("author", "author__profile"))
+    is_owner = request.user.is_authenticated and request.user == post.author
+    marketplace_product = product_for_post(post)
+    marketplace_purchased = has_purchased(request.user, marketplace_product)
+    marketplace_has_access = can_access_product(request.user, marketplace_product)
     return render(
         request,
         "posts/post_detail.html",
@@ -139,7 +151,18 @@ def post_detail(request, pk):
             "liked": liked,
             "comments": comments,
             "comment_form": CommentForm(),
-            "is_owner": request.user.is_authenticated and request.user == post.author,
+            "is_owner": is_owner,
+            "marketplace_product": marketplace_product,
+            "marketplace_purchased": marketplace_purchased,
+            "marketplace_has_access": marketplace_has_access,
+            "marketplace_locked": bool(
+                marketplace_product and not marketplace_has_access
+            ),
+            "marketplace_can_sell": (
+                is_owner
+                and marketplace_product is None
+                and can_list_post_for_sale(post)
+            ),
         },
     )
 
@@ -277,6 +300,8 @@ def post_download(request, pk):
     )
     if not post.project_file:
         raise Http404("This post has no project file.")
+    if not can_access_post_content(request.user, post):
+        raise PermissionDenied("Purchase this item to download the project file.")
 
     filename = post.project_file_name
     response = FileResponse(
@@ -297,6 +322,8 @@ def post_model(request, pk):
     post = get_object_or_404(
         visible_posts(request.user).select_related("project"), pk=pk
     )
+    if not can_access_post_content(request.user, post):
+        raise PermissionDenied("Purchase this item to view the 3D model.")
     content_type = MODEL_CONTENT_TYPES.get(post.project_file_extension)
     if not post.is_viewable_model or not content_type:
         raise Http404("This post has no viewable 3D model.")

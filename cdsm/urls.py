@@ -8,6 +8,7 @@ urlpatterns = [
     path("", include("projects.urls")),
     path("", include("posts.urls")),
     path("", include("accounts.urls")),
+    path("", include("marketplace.urls")),
 ]
 
 if settings.DEBUG:

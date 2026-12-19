@@ -32,6 +32,13 @@
           Projects
         </a>
 
+        <a class="nav-link{% if request.resolver_match.app_name == 'marketplace' %} is-active{% endif %}"
+           href="{% url 'marketplace:list' %}"
+           {% if request.resolver_match.app_name == 'marketplace' %}aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h16"/><path d="M5 10V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/><path d="M5 10v9h14v-9"/><path d="M9 19v-5h6v5"/></svg>
+          Marketplace
+        </a>
+
         <a class="nav-link nav-cta" href="{% url 'post_create' %}"
            {% if request.resolver_match.url_name == 'post_create' %}aria-current="page"{% endif %}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>

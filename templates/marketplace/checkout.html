@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+
+{% block title %}Checkout — CDSM{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    <a class="btn btn-glass btn-sm" href="{{ order.product.get_absolute_url }}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      Back to item
+    </a>
+  </div>
+
+  <div class="auth-wrap" style="align-items: start; padding-top: 8px;">
+    <section class="auth-card wide glass">
+      <div class="auth-head">
+        <h1>Checkout</h1>
+        <p>Review your order, then complete the mock payment to unlock the content.</p>
+      </div>
+
+      <div class="checkout-summary">
+        <div class="checkout-line">
+          <span>Item</span>
+          <strong>{{ order.product.display_title }}</strong>
+        </div>
+        <div class="checkout-line">
+          <span>Seller</span>
+          <strong>{{ order.seller_username }}</strong>
+        </div>
+        <div class="checkout-line">
+          <span>Status</span>
+          <strong>{{ order.get_payment_status_display }}</strong>
+        </div>
+        <div class="checkout-line checkout-total">
+          <span>Total</span>
+          <strong>{{ order.amount_display }}</strong>
+        </div>
+      </div>
+
+      <p class="notice notice-mock">
+        This is a mock payment for development. No real money is charged.
+      </p>
+
+      <div class="form-actions">
+        <form method="post" action="{% url 'marketplace:pay' pk=order.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-primary btn-block">
+            Pay {{ order.amount_display }} with mock gateway
+          </button>
+        </form>
+        <form method="post" action="{% url 'marketplace:cancel' pk=order.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-glass btn-block">Cancel order</button>
+        </form>
+      </div>
+    </section>
+  </div>
+{% endblock %}

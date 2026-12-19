@@ -1,0 +1,34 @@
+{% load static %}
+<article class="product-card glass">
+  <a class="product-card-media" href="{{ product.get_absolute_url }}"
+     aria-label="View {{ product.display_title }}">
+    {% if product.cover_url %}
+      <img src="{{ product.cover_url }}"
+           alt="{{ product.display_title }}"
+           loading="lazy"
+           decoding="async"
+           width="640"
+           height="420">
+    {% else %}
+      <span class="product-card-placeholder" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h16"/><path d="M5 10V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/><path d="M5 10v9h14v-9"/><path d="M9 19v-5h6v5"/></svg>
+      </span>
+    {% endif %}
+    <span class="kind-badge badge-floating product-card-kind">{{ product.get_kind_display }}</span>
+  </a>
+  <div class="product-card-body">
+    <h3 class="product-card-title">
+      <a href="{{ product.get_absolute_url }}">{{ product.display_title }}</a>
+    </h3>
+    <p class="product-card-seller">
+      by <a href="{% url 'profile' username=product.seller.username %}">{{ product.seller.profile.name }}</a>
+    </p>
+    {% if product.display_description %}
+      <p class="product-card-description">{{ product.display_description|truncatechars:110 }}</p>
+    {% endif %}
+    <div class="product-card-footer">
+      <strong class="product-card-price">{{ product.price_display }}</strong>
+      <a class="btn btn-primary btn-sm" href="{{ product.get_absolute_url }}">View &amp; buy</a>
+    </div>
+  </div>
+</article>

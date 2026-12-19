@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block title %}Marketplace — CDSM{% endblock %}
+{% block meta_description %}Buy 3D files, articles and video courses from car designers on CDSM.{% endblock %}
+
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Marketplace</h1>
+      <p class="muted">
+        Buy downloadable 3D files, written articles and focused video courses directly from
+        car designers. Sellers keep almost all of every sale.
+      </p>
+    </div>
+    <div class="action-row">
+      {% if user.is_authenticated %}
+        <a class="btn btn-glass" href="{% url 'marketplace:seller_dashboard' %}">Seller dashboard</a>
+        <a class="btn btn-primary" href="{% url 'marketplace:course_create' %}">Create video course</a>
+      {% else %}
+        <a class="btn btn-glass" href="{% url 'login' %}?next={{ request.path|urlencode }}">Log in to sell</a>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if page_obj.object_list %}
+    <div class="section-head">
+      <h2>Items for sale</h2>
+      <span class="count-pill">{{ total_products }} item{{ total_products|pluralize }}</span>
+    </div>
+    <div class="product-grid">
+      {% for product in page_obj %}
+        {% include "marketplace/_product_card.html" %}
+      {% endfor %}
+    </div>
+    {% include "partials/pagination.html" %}
+  {% else %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h16"/><path d="M5 10V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/><path d="M5 10v9h14v-9"/><path d="M9 19v-5h6v5"/></svg>
+      </div>
+      <h2>No items for sale yet</h2>
+      <p>Be the first to sell a 3D file, an article or a video course.</p>
+      {% if user.is_authenticated %}
+        <a class="btn btn-primary" href="{% url 'marketplace:seller_dashboard' %}">Open your seller dashboard</a>
+      {% else %}
+        <a class="btn btn-primary" href="{% url 'register' %}">Create an account to sell</a>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

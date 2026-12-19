@@ -5,6 +5,7 @@ Local development uses SQLite. On Render (or anywhere else) you can point
 the DATABASE_URL environment variable at a PostgreSQL database instead.
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -64,6 +65,7 @@ INSTALLED_APPS = [
     "accounts",
     "projects",
     "posts",
+    "marketplace",
 ]
 
 MIDDLEWARE = [
@@ -132,13 +134,20 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
-MEDIA_URL = "media/"
+MEDIA_URL = os.environ.get("DJANGO_MEDIA_URL", "media/")
 # Override with DJANGO_MEDIA_ROOT in production (e.g. a Render persistent disk).
 MEDIA_ROOT = Path(os.environ.get("DJANGO_MEDIA_ROOT", BASE_DIR / "media"))
 
+# Media is served through the named "default" storage alias. Phase 4 can point
+# DJANGO_MEDIA_STORAGE_BACKEND (and optional JSON options) at S3/object storage
+# without changing upload code. Local development keeps FileSystemStorage.
 STORAGES = {
     "default": {
-        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        "BACKEND": os.environ.get(
+            "DJANGO_MEDIA_STORAGE_BACKEND",
+            "django.core.files.storage.FileSystemStorage",
+        ),
+        "OPTIONS": json.loads(os.environ.get("DJANGO_MEDIA_STORAGE_OPTIONS", "{}")),
     },
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
@@ -167,3 +176,16 @@ MAX_PROJECT_FILE_SIZE = 200 * 1024 * 1024  # 200 MB
 MAX_IMAGE_SIZE = 15 * 1024 * 1024  # 15 MB per image
 MAX_AVATAR_SIZE = 2 * 1024 * 1024  # 2 MB per avatar
 MAX_RESUME_SIZE = 5 * 1024 * 1024  # 5 MB per resume PDF
+
+# ---------------------------------------------------------------------------
+# Marketplace
+# ---------------------------------------------------------------------------
+
+# Decimal fraction of each sale kept by the platform (0.01 = 1%). Orders store
+# their own fee snapshot, so changing this never rewrites past orders.
+MARKETPLACE_COMMISSION_RATE = os.environ.get("MARKETPLACE_COMMISSION_RATE", "0.01")
+MARKETPLACE_DEFAULT_CURRENCY = os.environ.get("MARKETPLACE_DEFAULT_CURRENCY", "USD")
+# Replace with another marketplace.payments.PaymentAdapter dotted path later.
+MARKETPLACE_PAYMENT_ADAPTER = os.environ.get(
+    "MARKETPLACE_PAYMENT_ADAPTER", "marketplace.payments.MockPaymentAdapter"
+)

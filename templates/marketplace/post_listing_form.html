@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}{% if product %}Manage listing{% else %}Sell this post{% endif %} — CDSM{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    {% if product %}
+      <a class="btn btn-glass btn-sm" href="{{ product.get_absolute_url }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        Back to listing
+      </a>
+    {% else %}
+      <a class="btn btn-glass btn-sm" href="{% url 'post_detail' pk=post.pk %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        Back to post
+      </a>
+    {% endif %}
+  </div>
+
+  <div class="auth-wrap" style="align-items: start; padding-top: 8px;">
+    <section class="auth-card wide glass">
+      <div class="auth-head">
+        <h1>{% if product %}Manage listing{% else %}Sell this post{% endif %}</h1>
+        <p>
+          Buyers pay your price once. The platform keeps
+          {{ commission_percent|floatformat:2 }}% of each paid sale.
+        </p>
+      </div>
+
+      {% if post %}
+        <div class="marketplace-post-summary">
+          <span class="kind-badge">{{ post.get_kind_display }}</span>
+          <h2>{{ post.title }}</h2>
+          {% if post.description %}<p class="muted">{{ post.description|truncatechars:220 }}</p>{% endif %}
+        </div>
+      {% endif %}
+
+      <form method="post" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+          <div class="form-errors">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        {% include "partials/field.html" with field=form.price %}
+        {% include "partials/field.html" with field=form.currency %}
+        <div class="form-group checkbox-row">
+          {{ form.is_active }}
+          <label for="{{ form.is_active.id_for_label }}">{{ form.is_active.label }}</label>
+          {{ form.is_active.errors }}
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-block">
+            {% if product %}Save listing{% else %}List for sale{% endif %}
+          </button>
+          <a class="btn btn-glass btn-block"
+             href="{% if product %}{{ product.get_absolute_url }}{% else %}{% url 'post_detail' pk=post.pk %}{% endif %}">
+            Cancel
+          </a>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

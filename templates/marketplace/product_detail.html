@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% load cdsm_markdown %}
+
+{% block title %}{{ product.display_title }} — Marketplace — CDSM{% endblock %}
+{% block meta_description %}Buy {{ product.display_title }} by {{ product.seller.profile.name }} on CDSM.{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    <a class="btn btn-glass btn-sm" href="{% url 'marketplace:list' %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      Back to Marketplace
+    </a>
+    {% if product.post_id %}
+      <a class="btn btn-glass btn-sm" href="{% url 'post_detail' pk=product.post.pk %}">View post</a>
+    {% endif %}
+  </div>
+
+  <div class="detail-grid">
+    <section class="panel glass" aria-label="Product preview">
+      {% if product.cover_url %}
+        <div class="marketplace-cover">
+          <img src="{{ product.cover_url }}"
+               alt="{{ product.display_title }}"
+               fetchpriority="high"
+               decoding="async">
+        </div>
+      {% else %}
+        <div class="kind-hero">
+          <span class="kind-hero-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h16"/><path d="M5 10V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/><path d="M5 10v9h14v-9"/><path d="M9 19v-5h6v5"/></svg>
+          </span>
+          <h2>{{ product.get_kind_display }}</h2>
+          <p class="muted">{{ product.display_title }}</p>
+        </div>
+      {% endif %}
+    </section>
+
+    <aside class="detail-side">
+      <div class="panel glass">
+        <div class="badge-row">
+          <span class="kind-badge">{{ product.get_kind_display }}</span>
+          {% if not product.is_active %}
+            <span class="kind-badge badge-private">Not for sale</span>
+          {% elif purchased %}
+            <span class="kind-badge badge-owned">Purchased</span>
+          {% else %}
+            <span class="kind-badge badge-sale">For sale</span>
+          {% endif %}
+          {% if is_owner %}<span class="kind-badge">Your listing</span>{% endif %}
+        </div>
+
+        <div class="author-row" style="margin-top: 14px;">
+          <a class="avatar-link" href="{% url 'profile' username=product.seller.username %}"
+             aria-label="View {{ product.seller.profile.name }}'s profile">
+            {% include "partials/avatar.html" with avatar_user=product.seller %}
+          </a>
+          <div>
+            <a class="author-name" href="{% url 'profile' username=product.seller.username %}">
+              {{ product.seller.profile.name }}
+            </a>
+            <span class="muted">@{{ product.seller.username }}</span>
+          </div>
+        </div>
+
+        <h1 class="detail-title" style="margin-top: 18px;">{{ product.display_title }}</h1>
+
+        {% if product.display_description %}
+          <p class="detail-description" style="margin-top: 12px;">{{ product.display_description }}</p>
+        {% endif %}
+
+        <div class="marketplace-price-row">
+          <strong>{{ product.price_display }}</strong>
+          <span class="muted">one-time purchase</span>
+        </div>
+
+        {% if has_access %}
+          <div class="marketplace-access-note">
+            {% if is_owner %}You own this listing.{% else %}You own this item — your content is unlocked below.{% endif %}
+          </div>
+          <a class="btn btn-primary btn-block" href="#purchased-content">Open your content</a>
+          {% if is_owner %}
+            <a class="btn btn-glass btn-block" href="{% url 'marketplace:manage_product' pk=product.pk %}">
+              Manage listing
+            </a>
+          {% endif %}
+        {% elif product.is_active %}
+          {% if user.is_authenticated %}
+            <form method="post" action="{% url 'marketplace:buy' pk=product.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="btn btn-primary btn-block">
+                Buy for {{ product.price_display }}
+              </button>
+            </form>
+            {% if pending_order %}
+              <a class="btn btn-glass btn-block" href="{% url 'marketplace:checkout' pk=pending_order.pk %}">
+                Resume checkout
+              </a>
+            {% endif %}
+          {% else %}
+            <a class="btn btn-primary btn-block" href="{% url 'login' %}?next={{ request.path|urlencode }}">
+              Log in to buy
+            </a>
+          {% endif %}
+        {% else %}
+          <p class="muted">This item is not currently for sale.</p>
+        {% endif %}
+
+        {% if product.post_id %}
+          <a class="btn btn-glass btn-block" href="{% url 'post_detail' pk=product.post.pk %}">
+            View the original post
+          </a>
+        {% endif %}
+      </div>
+    </aside>
+  </div>
+
+  <section id="purchased-content" class="panel glass marketplace-content" aria-label="Purchased content">
+    <div class="section-head" style="margin: 0 0 16px;">
+      <h2>{% if has_access %}Your content{% else %}What you unlock{% endif %}</h2>
+      {% if product.is_course %}
+        <span class="count-pill">{{ product.videos.count }} lesson{{ product.videos.count|pluralize }}</span>
+      {% endif %}
+    </div>
+
+    {% if has_access %}
+      {% if product.kind == 'file' %}
+        {% if product.post.project_file %}
+          <div class="download-card">
+            <div class="file-info">
+              <span class="muted">Project file</span>
+              <span class="file-name">
+                {{ product.post.project_file_name }}
+                <span class="file-ext">{{ product.post.project_file_extension }}</span>
+              </span>
+            </div>
+            <a class="btn btn-primary" href="{% url 'post_download' pk=product.post.pk %}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
+              Download Project File
+            </a>
+          </div>
+          {% if product.post.is_viewable_model %}
+            <p class="muted" style="margin-top: 14px;">
+              Open the post page to explore the interactive 3D model.
+            </p>
+          {% endif %}
+        {% else %}
+          <p class="muted">The seller has not attached a project file yet.</p>
+        {% endif %}
+      {% elif product.kind == 'article' %}
+        {% if product.post.body %}
+          <div class="prose">{{ product.post.body|markdown }}</div>
+        {% else %}
+          <p class="muted">The seller has not added the written content yet.</p>
+        {% endif %}
+      {% elif product.kind == 'course' %}
+        {% if product.videos.all %}
+          <ol class="lesson-list">
+            {% for lesson in product.videos.all %}
+              <li class="lesson">
+                <span class="lesson-number">{{ forloop.counter }}</span>
+                <div class="lesson-main">
+                  <span class="lesson-title">{{ lesson.title|default:"Lesson" }} {{ forloop.counter }}</span>
+                  <a class="lesson-link" href="{{ lesson.url }}" target="_blank" rel="noopener noreferrer">
+                    Watch lesson
+                  </a>
+                </div>
+              </li>
+            {% endfor %}
+          </ol>
+        {% else %}
+          <p class="muted">The seller has not added lesson links yet.</p>
+        {% endif %}
+        {% if product.description %}
+          <div class="prose marketplace-course-notes">
+            {{ product.description|markdown }}
+          </div>
+        {% endif %}
+      {% endif %}
+    {% else %}
+      <div class="marketplace-lock">
+        <span class="kind-hero-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        </span>
+        <h3>Full content unlocks after purchase</h3>
+        {% if product.kind == 'course' %}
+          <p class="muted">The lesson links and course notes are visible to buyers only.</p>
+        {% elif product.kind == 'article' %}
+          <p class="muted">The full article is visible to buyers only.</p>
+        {% else %}
+          <p class="muted">The project file and 3D preview are visible to buyers only.</p>
+        {% endif %}
+        {% if product.is_active %}
+          <strong>{{ product.price_display }}</strong>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

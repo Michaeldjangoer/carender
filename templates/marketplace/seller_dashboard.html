@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+
+{% block title %}Seller dashboard — CDSM{% endblock %}
+
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Seller dashboard</h1>
+      <p class="muted">
+        Manage your listings and see sales. The platform keeps
+        {{ commission_percent|floatformat:2 }}% of each paid sale.
+      </p>
+    </div>
+    <div class="action-row">
+      <a class="btn btn-glass" href="{% url 'marketplace:list' %}">Browse marketplace</a>
+      <a class="btn btn-primary" href="{% url 'marketplace:course_create' %}">Create video course</a>
+    </div>
+  </div>
+
+  <div class="profile-stats marketplace-stats">
+    <div class="stat-pill">
+      <strong>{{ totals.sales_count|default:0 }}</strong>
+      <span>sale{{ totals.sales_count|default:0|pluralize }}</span>
+    </div>
+    <div class="stat-pill">
+      <strong>{{ totals.gross_sales|default:"0.00"|floatformat:2 }}</strong>
+      <span>gross sales</span>
+    </div>
+    <div class="stat-pill">
+      <strong>{{ totals.platform_fees|default:"0.00"|floatformat:2 }}</strong>
+      <span>platform fees</span>
+    </div>
+    <div class="stat-pill">
+      <strong>{{ totals.net_earnings|default:"0.00"|floatformat:2 }}</strong>
+      <span>your earnings</span>
+    </div>
+  </div>
+
+  <div class="section-head">
+    <h2>Your listings</h2>
+    <span class="count-pill">{{ products|length }} listing{{ products|length|pluralize }}</span>
+  </div>
+
+  {% if products %}
+    <div class="seller-listing-list">
+      {% for product in products %}
+        <article class="seller-listing glass">
+          <div class="seller-listing-main">
+            <div class="badge-row">
+              <span class="kind-badge">{{ product.get_kind_display }}</span>
+              {% if product.is_active %}
+                <span class="kind-badge badge-sale">For sale</span>
+              {% else %}
+                <span class="kind-badge badge-private">Inactive</span>
+              {% endif %}
+            </div>
+            <h3 class="seller-listing-title">
+              <a href="{{ product.get_absolute_url }}">{{ product.display_title }}</a>
+            </h3>
+            <p class="muted">{{ product.price_display }}</p>
+          </div>
+          <div class="seller-listing-stats">
+            <span><strong>{{ product.sales_count }}</strong> sale{{ product.sales_count|pluralize }}</span>
+            <span>Gross <strong>{{ product.gross_sales|default:"0.00"|floatformat:2 }}</strong></span>
+            <span>Fees <strong>{{ product.platform_fees|default:"0.00"|floatformat:2 }}</strong></span>
+            <span>Earned <strong>{{ product.net_earnings|default:"0.00"|floatformat:2 }}</strong></span>
+          </div>
+          <div class="seller-listing-actions">
+            <a class="btn btn-glass btn-sm" href="{% url 'marketplace:manage_product' pk=product.pk %}">Manage</a>
+            <a class="btn btn-glass btn-sm" href="{{ product.get_absolute_url }}">View</a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h16"/><path d="M5 10V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/><path d="M5 10v9h14v-9"/><path d="M9 19v-5h6v5"/></svg>
+      </div>
+      <h2>No listings yet</h2>
+      <p>Create a video course here, or open one of your 3D files or articles and choose “Sell this post”.</p>
+      <div class="action-row" style="justify-content: center;">
+        <a class="btn btn-primary" href="{% url 'marketplace:course_create' %}">Create a video course</a>
+        <a class="btn btn-glass" href="{% url 'profile_files' username=user.username %}">My 3D files</a>
+        <a class="btn btn-glass" href="{% url 'profile_articles' username=user.username %}">My articles</a>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if recent_sales %}
+    <div class="section-head" style="margin-top: 30px;">
+      <h2>Recent sales</h2>
+    </div>
+    <ul class="recent-sales glass">
+      {% for sale in recent_sales %}
+        <li>
+          <span>{{ sale.product_title }}</span>
+          <span class="muted">{{ sale.buyer.username }} · {{ sale.paid_at|date:"M j, Y" }}</span>
+          <strong>{{ sale.amount_display }}</strong>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+{% endblock %}
