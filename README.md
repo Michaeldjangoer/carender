@@ -4,12 +4,14 @@ A social gallery for **car designers, concept artists and 3D modelers**.
 Share 3D/2D renders, sketches, external videos, Markdown articles and READMEs, and
 downloadable 3D files — collect them into projects, browse other designers' work, like it,
 comment on it, and follow the designers you like. Phase 3 adds a small marketplace for selling 3D
-files, written articles and simple video courses.
+files, written articles and simple video courses, and Phase 4 adds production-ready settings,
+PostgreSQL indexes, Redis caching with a memory fallback, Celery tasks, security hardening and
+rate limits.
 
-Built with **Django 5.2**, **SQLite** (swappable to PostgreSQL), **HTML + CSS + vanilla JavaScript**,
-and a **Liquid Glass** (glassmorphism) interface written in pure CSS — no frameworks, no CDNs,
-no web fonts. Everything is served from your own server, which keeps the app usable on slow or
-unstable connections.
+Built with **Django 5.2**, **SQLite locally / PostgreSQL in production**, **optional Redis**,
+**HTML + CSS + vanilla JavaScript**, and a **Liquid Glass** (glassmorphism) interface written in
+pure CSS — no frameworks, no CDNs, no web fonts. Everything is served from your own server, which
+keeps the app usable on slow or unstable connections.
 
 ---
 
@@ -134,10 +136,59 @@ unstable connections.
   `/post/<id>/download/` and `/post/<id>/model/` requests also enforce the entitlement.
 - **Seller dashboard** — `/marketplace/seller/` lists the seller's products with sales count,
   gross sales, platform fees, net earnings, active/inactive state, recent sales, and manage links.
-- **Storage-ready media** — course covers use Django's default media storage alias. The backend
-  and options are environment-configurable (`DJANGO_MEDIA_STORAGE_BACKEND`,
-  `DJANGO_MEDIA_STORAGE_OPTIONS`, `DJANGO_MEDIA_URL`), so Phase 4 can move media to object storage
-  without changing upload code.
+- **Storage-ready media** — course covers and uploads use Django's default media storage alias. The
+  backend and options are environment-configurable (`DJANGO_MEDIA_STORAGE_BACKEND`,
+  `DJANGO_MEDIA_STORAGE_OPTIONS`, `DJANGO_MEDIA_URL`), so media can move to object storage without
+  changing upload code.
+
+### Scalability & production readiness (Phase 4)
+
+- **Split settings & environment configuration** — `cdsm/settings/base.py` holds shared settings;
+  `cdsm/settings/development.py` is the zero-config local default (SQLite, LocMem cache, memory
+  Celery broker, eager tasks); `cdsm/settings/production.py` is fail-closed and used by
+  `wsgi.py`/`asgi.py`. `manage.py` selects production when `DJANGO_DEBUG=0` unless
+  `DJANGO_SETTINGS_MODULE` is set explicitly. Parsing helpers in `cdsm/config.py` read booleans,
+  integers, floats and comma-separated lists from the environment.
+- **PostgreSQL readiness** — `DATABASE_URL` is parsed with `dj-database-url`; PostgreSQL gets
+  persistent connections (`DATABASE_CONN_MAX_AGE`, default 600s), connection health checks and
+  optional TLS (`DATABASE_SSL_REQUIRE=true`). Local development still works with `db.sqlite3` and
+  a busy timeout (`SQLITE_TIMEOUT`, default 20s). New composite/descending indexes cover gallery
+  and feed ordering/filtering (`Post`, `PostImage`), project visibility, follows and marketplace
+  order lookups.
+- **Redis cache & sessions with graceful fallback** — set `CACHE_URL` or `REDIS_URL` to enable
+  `cdsm.cache_backends.ResilientRedisCache`. If Redis is unreachable or fails mid-request, the
+  backend logs once and serves from a process-local memory cache for a short cooldown
+  (`CACHE_FAILURE_COOLDOWN`, default 30s) instead of returning errors, then recovers automatically.
+  Sessions use `cached_db` when Redis is configured (DB fallback keeps logins working) and plain
+  database sessions otherwise. With no Redis URL the app uses `LocMemCache` and needs no services.
+- **Query caching with correct invalidation** — gallery pages (classic and 3D, including the
+  following feed and search/filter variations) and marketplace listings cache only their expensive
+  query result: ordered page IDs, total count and page number, keyed by a versioned per-domain key
+  (`cdsm/caching.py`). Template data is fetched fresh for those IDs. Model signals in `accounts`,
+  `posts`, `projects` and `marketplace` bump the relevant cache generation on post/profile/follow/
+  image/like/comment/project/product writes, so changes appear immediately. Caching is tuned with
+  `CACHE_TIMEOUT` (default 300s), `CACHE_PAGE_TIMEOUT` (default 60s; `0` disables page caching) and
+  `CACHE_KEY_PREFIX`.
+- **Celery background tasks** — `cdsm/celery.py` configures JSON-only Celery with a daily beat
+  schedule. `marketplace.tasks.cancel_stale_pending_orders` cancels abandoned pending orders,
+  `marketplace.tasks.send_purchase_receipt` emails a plain-text receipt after payment (queued via
+  `transaction.on_commit`), and `posts.tasks.build_post_image_preview` creates a downscaled JPEG
+  preview in the configured default storage. Development uses `memory://` and eager execution so
+  no worker is required; production defaults to Redis with eager off. Configure SMTP with the
+  `DJANGO_EMAIL_*` variables.
+- **Production security hardening** — production always forces `DEBUG=False` even if
+  `DJANGO_DEBUG=1` is set, requires a unique `DJANGO_SECRET_KEY` of at least 50 characters,
+  non-empty `DJANGO_ALLOWED_HOSTS` and a `DATABASE_URL`. It enables HTTPS redirect, `Secure` and
+  `HttpOnly` cookies with `SameSite=Lax`, one-year HSTS (optional subdomains/preload), `X-Frame-
+  Options: DENY`, `X-Content-Type-Options: nosniff`, a same-origin referrer policy and a trusted
+  proxy SSL header. Optional key rotation works via `DJANGO_SECRET_KEY_FALLBACKS`.
+- **Lightweight rate limiting** — cache-backed fixed-window limits protect `login` (10/min),
+  `register` (5/hour), `purchase` (30/min) and `upload` (30/min) endpoints, returning a styled
+  `429.html` page with `Retry-After`. Every value is configurable (`RATE_LIMIT_LOGIN`,
+  `RATE_LIMIT_REGISTER`, `RATE_LIMIT_PURCHASE`, `RATE_LIMIT_UPLOAD` as `count/window_seconds`),
+  can be disabled with `RATE_LIMIT_ENABLED=False`, and fails open if the cache is unavailable.
+  `RATE_LIMIT_TRUST_X_FORWARDED_FOR=true` uses the first `X-Forwarded-For` IP when running behind
+  a trusted proxy such as Render's load balancer (the Render blueprint enables it).
 
 ### Performance choices for slow connections
 
@@ -163,16 +214,26 @@ cdsm/
 ├── build.sh                  # Render build script (install, collectstatic, migrate)
 ├── render.yaml               # Render.com blueprint
 ├── .gitignore
-├── cdsm/                     # Project configuration
-│   ├── settings.py           # SQLite locally, PostgreSQL via DATABASE_URL, upload limits
+├── cdsm/                     # Project configuration and shared services
+│   ├── settings/             # Settings package
+│   │   ├── base.py           # Shared settings, DB, cache, Celery, media, rate limits
+│   │   ├── development.py    # Local defaults (DEBUG on, SQLite, LocMem, eager Celery)
+│   │   └── production.py     # Fail-closed production security, Redis, SMTP, HSTS
+│   ├── config.py             # Environment parsing + DATABASE_URL builder
+│   ├── cache_backends.py     # ResilientRedisCache with in-memory fallback
+│   ├── caching.py            # Versioned cache keys, invalidation, cached pagination
+│   ├── ratelimit.py          # Cache-backed fixed-window rate limiting
+│   ├── celery.py             # Celery app + beat schedule
+│   ├── test_runner.py        # Clears cache between tests for isolation
 │   ├── validators.py         # Shared http/https URL validator
 │   ├── urls.py
-│   ├── wsgi.py
-│   └── asgi.py
+│   ├── wsgi.py               # Defaults to production settings
+│   ├── asgi.py               # Defaults to production settings
+│   └── tests.py              # Phase 4 settings/cache/DB/rate-limit tests
 ├── accounts/                 # Users: profile fields, resume PDF, follows, auth
 │   ├── models.py             # Profile, Follow
 │   ├── forms.py              # RegisterForm, StyledLoginForm, ProfileForm
-│   ├── signals.py            # Auto-creates a Profile for every new User
+│   ├── signals.py            # Auto-creates a Profile; invalidates caches on writes
 │   ├── templates/widgets/    # avatar_input.html (custom clearable avatar/resume widget)
 │   ├── views.py              # Auth + profile overview/tabs + profile edit
 │   └── urls.py
@@ -180,6 +241,7 @@ cdsm/
 │   ├── models.py             # Project (slug, visibility, cover)
 │   ├── forms.py              # ProjectForm
 │   ├── views.py              # CRUD + add item
+│   ├── signals.py            # Cache invalidation on project writes
 │   ├── urls.py
 │   └── tests.py
 ├── posts/                    # Content items, images, likes, comments, downloads
@@ -190,6 +252,8 @@ cdsm/
 │   ├── templatetags/
 │   │   └── cdsm_markdown.py  # Sanitized Markdown template filter
 │   ├── utils.py              # File cleanup on delete
+│   ├── signals.py            # Cache invalidation for posts/images/likes/comments
+│   ├── tasks.py              # Celery image preview builder
 │   ├── views.py              # Gallery search/filter, detail, create/edit/delete, like, comment
 │   ├── urls.py
 │   └── tests.py
@@ -200,10 +264,13 @@ cdsm/
 │   ├── access.py             # Purchase lookups and post-content entitlement helpers
 │   ├── forms.py              # Post listing + video course forms/validation
 │   ├── views.py              # Listings, product detail, checkout, seller dashboard, manage
+│   ├── signals.py            # Cache invalidation for products/course lessons
+│   ├── tasks.py              # Celery stale-order cleanup + purchase receipts
 │   ├── urls.py
 │   ├── migrations/
 │   └── tests.py
 ├── templates/
+│   ├── 429.html              # Rate-limited response page (styled like the rest of the site)
 │   ├── base.html             # Navigation bar, messages, footer, scripts block
 │   ├── partials/             # field.html, avatar.html, pagination.html, three_importmap.html
 │   ├── posts/                # gallery, gallery_3d, post_detail, post_create, post_confirm_delete, _post_card
@@ -283,6 +350,47 @@ python manage.py migrate
 python manage.py runserver
 ```
 
+Local development needs no environment variables: `manage.py` defaults to
+`cdsm.settings.development`, SQLite, LocMem cache and eager in-memory Celery tasks.
+
+### Optional: PostgreSQL, Redis and Celery locally
+
+SQLite works with zero setup, but you can run the production-like stack locally (for example with
+Docker: `postgres:16` on port 5432 and `redis:7` on port 6379):
+
+```powershell
+# Development selection is still used unless DJANGO_DEBUG=0; set settings explicitly
+$env:DJANGO_SETTINGS_MODULE = "cdsm.settings.development"
+$env:DATABASE_URL = "postgres://postgres:cdsm@127.0.0.1:5432/cdsm"
+$env:CACHE_URL = "redis://127.0.0.1:6379/0"
+$env:CELERY_BROKER_URL = "redis://127.0.0.1:6379/1"
+$env:CELERY_TASK_ALWAYS_EAGER = "0"
+python manage.py migrate
+python manage.py runserver
+```
+
+```bash
+# Same variables on macOS/Linux
+export DATABASE_URL="postgres://postgres:cdsm@127.0.0.1:5432/cdsm"
+export CACHE_URL="redis://127.0.0.1:6379/0"
+export CELERY_BROKER_URL="redis://127.0.0.1:6379/1"
+export CELERY_TASK_ALWAYS_EAGER=0
+python manage.py migrate
+python manage.py runserver
+```
+
+With eager off, start a worker (and beat for the daily stale-order cleanup) in separate terminals:
+
+```bash
+celery -A cdsm worker -l info
+celery -A cdsm beat -l info
+```
+
+On Windows run the worker with `--pool=solo`: `celery -A cdsm worker -l info --pool=solo`.
+If Redis is down, the cache automatically falls back to in-process memory while sessions continue
+through the database. To return to SQLite/LocMem, unset `DATABASE_URL`/`CACHE_URL` (and leave
+`CELERY_TASK_ALWAYS_EAGER` at its development default of `1`).
+
 ### Create an admin account (optional)
 
 ```bash
@@ -348,7 +456,7 @@ Then visit <http://127.0.0.1:8000/admin/>.
 python manage.py test
 ```
 
-Test count: **202 tests** cover registration, login/logout and safe `next` redirects; gallery
+Test count: **232 tests** cover registration, login/logout and safe `next` redirects; gallery
 listing, empty states, search, content-kind filters, combined filters, query escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
 (toggle, anonymous redirect, method restriction); project-file download headers; upload validation
@@ -373,8 +481,16 @@ creation for files/articles and courses, private/unsellable post rejection, less
 pending order creation, 1% fee snapshots and commission-change history, mock payment, duplicate
 purchase prevention, seller self-purchase rejection, cancellation, payment adapter failure,
 buyer/owner access to article bodies, file downloads and 3D models, hidden course lessons,
-inactive-listing access, seller dashboard stats and owner-only listing management. Tests use a
-temporary media directory and never touch your real `media/` folder.
+inactive-listing access, seller dashboard stats and owner-only listing management. Phase 4 adds 30
+tests: development/production settings selection and fail-closed validation (DEBUG forced off in
+production, required secret/hosts/database, security headers), `DATABASE_URL` SQLite/PostgreSQL
+configuration, production index presence, cache versioning/invalidation and query-count reduction
+for cached gallery/3D gallery/marketplace pages, Redis-unavailable in-memory fallback and
+`cached_db` sessions, per-action rate limits (login, register, purchase, upload, 429/`Retry-After`,
+proxy-aware client IP, disable switch), Celery stale-order cancellation, receipt emails and image
+preview generation. Tests use a temporary media directory and never touch your real `media/`
+folder; the custom test runner clears the cache before every test so cached pages cannot leak
+between tests.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once
@@ -385,34 +501,99 @@ temporary media directory and never touch your real `media/` folder.
 ## Configuration (environment variables)
 
 All settings have safe local defaults; nothing needs to be configured for development.
+Settings are split into `cdsm/settings/base.py` (shared), `development.py` (local defaults) and
+`production.py` (fail-closed production). `manage.py` uses development unless
+`DJANGO_DEBUG=0` or an explicit `DJANGO_SETTINGS_MODULE` is set; `wsgi.py`/`asgi.py` default to
+production. Production refuses to start without a unique `DJANGO_SECRET_KEY` (50+ characters),
+`DJANGO_ALLOWED_HOSTS` and `DATABASE_URL`, and always forces `DEBUG=False`.
+
+### Core, security and rate limits
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DJANGO_DEBUG` | `1` | Set to `0` in production. |
-| `DJANGO_SECRET_KEY` | dev-only key | **Required in production** — use a long random string. |
-| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Comma-separated hostnames. |
+| `DJANGO_SETTINGS_MODULE` | `cdsm.settings.development` via `manage.py`; production via `wsgi.py`/`asgi.py` | Explicit settings module (`cdsm.settings.development` or `cdsm.settings.production`). |
+| `DJANGO_DEBUG` | `1` | `0` makes `manage.py` choose production; production forces `DEBUG=False` regardless. |
+| `DJANGO_SECRET_KEY` | dev-only key | **Required in production** — unique random string, at least 50 characters. |
+| `DJANGO_SECRET_KEY_FALLBACKS` | _(empty)_ | Comma-separated previous secret keys for session rotation. |
+| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Comma-separated hostnames; **required in production**. |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | _(empty)_ | Comma-separated origins, e.g. `https://cdsm.onrender.com`. |
-| `DATABASE_URL` | local `db.sqlite3` | Any URL supported by `dj-database-url`, e.g. `postgres://user:pass@host:5432/dbname`. |
+| `DJANGO_SECURE_SSL_REDIRECT` | `1` (production) | Redirect HTTP requests to HTTPS. |
+| `DJANGO_HSTS_SECONDS` | `31536000` (production) | HSTS max-age; set `0` to disable the header. |
+| `DJANGO_HSTS_INCLUDE_SUBDOMAINS` | `1` (production) | Add `includeSubDomains` to HSTS. |
+| `DJANGO_HSTS_PRELOAD` | `1` (production) | Add `preload` to HSTS. |
+| `RATE_LIMIT_ENABLED` | `1` | Enable/disable cache-backed rate limits (fails open if cache is down). |
+| `RATE_LIMIT_TRUST_X_FORWARDED_FOR` | `0` | Use the first `X-Forwarded-For` IP; enable on Render/behind a trusted proxy. |
+| `RATE_LIMIT_LOGIN` | `10/60` | Login POST limit: requests/window in seconds. |
+| `RATE_LIMIT_REGISTER` | `5/3600` | Registration POST limit. |
+| `RATE_LIMIT_PURCHASE` | `30/60` | Buy/pay POST limit per user/IP. |
+| `RATE_LIMIT_UPLOAD` | `30/60` | Post/project/profile/course/listing mutation limit per user/IP. |
+
+### Database
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | local `db.sqlite3` (dev); **required in production** | Any URL supported by `dj-database-url`, e.g. `postgres://user:pass@host:5432/dbname`. |
+| `DATABASE_CONN_MAX_AGE` | `600` | Persistent PostgreSQL connection lifetime in seconds (SQLite uses 0). |
+| `DATABASE_SSL_REQUIRE` | `0` | Force TLS on the database connection (`?sslmode=require` also works via the URL). |
+| `SQLITE_TIMEOUT` | `20` | SQLite busy timeout in seconds. |
+
+### Cache and sessions
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CACHE_URL` or `REDIS_URL` | _(empty)_ | Redis URL, e.g. `redis://127.0.0.1:6379/0`; `CACHE_URL` wins. Empty uses LocMem + DB sessions. |
+| `CACHE_TIMEOUT` | `300` | Default cache entry timeout in seconds. |
+| `CACHE_PAGE_TIMEOUT` | `60` | Gallery/marketplace query-cache timeout; `0` disables page caching. |
+| `CACHE_KEY_PREFIX` | `cdsm` | Prefix for all cache keys. |
+| `DJANGO_CACHE_BACKEND` | `cdsm.cache_backends.ResilientRedisCache` when a Redis URL is set | Cache backend class. |
+| `CACHE_SOCKET_CONNECT_TIMEOUT` | `1.0` | Redis connect timeout in seconds before falling back. |
+| `CACHE_SOCKET_TIMEOUT` | `1.0` | Redis operation timeout in seconds before falling back. |
+| `CACHE_FAILURE_COOLDOWN` | `30` | Seconds to use the in-memory fallback before retrying Redis. |
+| `DJANGO_SESSION_ENGINE` | `cached_db` with Redis; `db` without | Session backend; `cached_db` keeps DB fallback working. |
+
+### Celery and email
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CELERY_BROKER_URL` | `memory://` (dev); `REDIS_URL` or `redis://127.0.0.1:6379/1` (prod) | Celery broker. Development runs eagerly with no worker. |
+| `CELERY_RESULT_BACKEND` | _(none)_ | Optional result backend URL (tasks ignore results unless set). |
+| `CELERY_TASK_ALWAYS_EAGER` | `1` (dev), `0` (prod) | Run tasks inline during requests in development/tests. |
+| `DJANGO_EMAIL_BACKEND` | console (dev); SMTP (prod) | Email backend for purchase receipts. |
+| `DJANGO_EMAIL_HOST` | `localhost` | SMTP host. |
+| `DJANGO_EMAIL_PORT` | `25` | SMTP port. |
+| `DJANGO_EMAIL_HOST_USER` | _(empty)_ | SMTP username. |
+| `DJANGO_EMAIL_HOST_PASSWORD` | _(empty)_ | SMTP password. |
+| `DJANGO_EMAIL_USE_TLS` | `0` | Use STARTTLS. |
+| `DJANGO_EMAIL_USE_SSL` | `0` | Use implicit TLS (usually port 465). |
+| `DJANGO_EMAIL_TIMEOUT` | `10` | SMTP timeout in seconds. |
+| `DJANGO_DEFAULT_FROM_EMAIL` | `CDSM <no-reply@cdsm.local>` | From address for receipt emails. |
+
+### Media and marketplace
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
 | `DJANGO_MEDIA_ROOT` | `./media` | Where uploaded images, project files and resumes are stored. |
 | `DJANGO_MEDIA_URL` | `media/` | Public base URL for uploaded media. |
-| `DJANGO_MEDIA_STORAGE_BACKEND` | `django.core.files.storage.FileSystemStorage` | Storage backend for all media; point at an object-storage backend in Phase 4. |
+| `DJANGO_MEDIA_STORAGE_BACKEND` | `django.core.files.storage.FileSystemStorage` | Storage backend for all media; point at an object-storage backend without changing upload code. |
 | `DJANGO_MEDIA_STORAGE_OPTIONS` | `{}` | JSON options passed to the media storage backend. |
 | `MARKETPLACE_COMMISSION_RATE` | `0.01` | Decimal fraction kept by the platform (0.01 = 1%). Orders snapshot the rate and fee. |
 | `MARKETPLACE_DEFAULT_CURRENCY` | `USD` | Initial currency for listing forms (`USD` or `TOMAN`). |
 | `MARKETPLACE_PAYMENT_ADAPTER` | `marketplace.payments.MockPaymentAdapter` | Dotted path to a `PaymentAdapter` implementation. |
 
-Upload limits live in `cdsm/settings.py`:
+Upload limits live in `cdsm/settings/base.py`:
 `MAX_PROJECT_FILE_SIZE` (200 MB), `MAX_IMAGE_SIZE` (15 MB per image, max 10 per upload),
 `MAX_AVATAR_SIZE` (2 MB) and `MAX_RESUME_SIZE` (5 MB).
 
 ### Switching to PostgreSQL
 
 1. Create a PostgreSQL database (Render, Neon, Supabase, a VPS…).
-2. Set `DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/DBNAME` (add `?sslmode=require` if your
-   provider needs it).
+2. Set `DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/DBNAME` (add `?sslmode=require` or set
+   `DATABASE_SSL_REQUIRE=1` if your provider needs TLS).
 3. Run `python manage.py migrate`.
 
-No code changes are needed — `settings.py` reads `DATABASE_URL` through `dj-database-url`.
+No code changes are needed — `cdsm/config.py` reads `DATABASE_URL` through `dj-database-url`,
+enables persistent health-checked connections for PostgreSQL, and keeps SQLite as the zero-config
+local fallback. The same migrations and composite/descending indexes work on both backends.
 
 ---
 
@@ -422,9 +603,14 @@ The repo is ready for Render:
 
 1. Push the project to GitHub.
 2. In Render: **New → Blueprint**, select the repository. Render reads `render.yaml`, generates a
-   secret key, installs dependencies (`markdown` and `nh3` are in `requirements.txt`), runs
-   `collectstatic` and `migrate`, and starts Gunicorn.
-3. After the first deploy, open the Render Shell and create an admin user:
+   secret key, installs dependencies (`redis` and `celery` are in `requirements.txt`), runs
+   `collectstatic` and `migrate`, and starts Gunicorn using production settings
+   (`wsgi.py` defaults to `cdsm.settings.production`, and `DJANGO_DEBUG=0` selects it for
+   management commands).
+3. **Required:** create a Render **PostgreSQL** instance and set `DATABASE_URL` to its connection
+   string on the service (the blueprint exposes `DATABASE_URL` as a manually supplied value). The
+   production settings refuse to start without it.
+4. After the first deploy, open the Render Shell and create an admin user:
    `python manage.py createsuperuser`.
 
 Or create the Web Service manually:
@@ -432,23 +618,48 @@ Or create the Web Service manually:
 - **Build command:** `bash build.sh`
 - **Start command:** `gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120`
 
-**Important — persistent storage.** Render's free instance has an ephemeral filesystem, so uploaded
-media and `db.sqlite3` disappear whenever the service redeploys or restarts. For real use:
+**Optional Redis cache/sessions.** Create a Render Redis instance and set `REDIS_URL` (or
+`CACHE_URL`) to its connection string. Sessions switch to `cached_db`, gallery/marketplace query
+caching uses Redis, and the Celery broker falls back to `REDIS_URL` unless `CELERY_BROKER_URL` is
+set. Without Redis the app still runs with LocMem cache and database sessions. If Redis is
+temporarily unavailable, `ResilientRedisCache` falls back to process memory for the cooldown period
+instead of erroring.
 
+**Optional background worker and scheduler.** With Redis configured, add a Render Background Worker
+from the same repository using build command `bash build.sh` and start command
+`celery -A cdsm worker -l info`, plus a separate scheduler/cron running
+`celery -A cdsm beat -l info` (or schedule `python manage.py shell -c` calls to the tasks if you
+prefer Render Cron Jobs). Give them the same `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
+`DATABASE_URL` and `REDIS_URL`/`CELERY_BROKER_URL` values. Without a worker, tasks queue until one
+starts; development runs tasks eagerly with no worker.
+
+**Important — persistent storage.** Render's free instance has an ephemeral filesystem, so uploaded
+media and any local `db.sqlite3` disappear whenever the service redeploys or restarts. For real use:
+
+- Create a Render **PostgreSQL** instance and set `DATABASE_URL` to its connection string (required
+  by production settings). If you explicitly prefer SQLite on a persistent disk, set
+  `DATABASE_URL=sqlite:////var/data/db.sqlite3` (four slashes for an absolute path). Note that
+  PostgreSQL is recommended for concurrent production traffic.
 - Attach a **persistent disk** (Render paid feature) mounted at, for example, `/var/data`, then set
-  `DJANGO_MEDIA_ROOT=/var/data/media`. To also keep SQLite on the disk, set
-  `DATABASE_URL=sqlite:////var/data/db.sqlite3` (four slashes for an absolute path).
-- Or create a Render **PostgreSQL** instance and set `DATABASE_URL` to its connection string, and
-  keep media on a persistent disk (or move to object storage later).
+  `DJANGO_MEDIA_ROOT=/var/data/media`, or point `DJANGO_MEDIA_STORAGE_BACKEND` and
+  `DJANGO_MEDIA_STORAGE_OPTIONS` at an object-storage backend.
 
 In production Django does not serve `/media/` itself by default; configure your web server or
 object storage to serve uploaded files, and keep private-project files protected at that layer
 too. Uploaded `.glb`/`.gltf` previews are streamed through the protected `/post/<id>/model/` view;
 classic and 3D gallery cards still load their cover image URLs directly, so the same private-media
 protection applies to them. `collectstatic` copies and (with Manifest/compressed storage) compresses
-the vendored Three.js files alongside the rest of `static/`. When `DJANGO_DEBUG=0`, settings also
-enable secure cookies, SSL redirect (configurable via `DJANGO_SECURE_SSL_REDIRECT`),
-`X_FRAME_OPTIONS=DENY`, and optional HSTS via `DJANGO_HSTS_SECONDS`.
+the vendored Three.js files alongside the rest of `static/`.
+
+The production settings module always enforces `DEBUG=False`, HTTPS redirect
+(`DJANGO_SECURE_SSL_REDIRECT`), `Secure` + `HttpOnly` + `SameSite=Lax` session/CSRF cookies,
+one-year HSTS with subdomains/preload (`DJANGO_HSTS_SECONDS`, `DJANGO_HSTS_INCLUDE_SUBDOMAINS`,
+`DJANGO_HSTS_PRELOAD`), `X_FRAME_OPTIONS=DENY`, `X-Content-Type-Options: nosniff`, a same-origin
+referrer policy and the `X-Forwarded-Proto` proxy header. Rate limiting is enabled by default;
+`render.yaml` sets `RATE_LIMIT_TRUST_X_FORWARDED_FOR=true` so limits apply per client IP behind
+Render's proxy rather than sharing the proxy address. Configure SMTP with the `DJANGO_EMAIL_*`
+variables to deliver purchase receipts, and run `python manage.py check --deploy` with your
+production environment to review the security checks.
 
 ---
 
@@ -488,8 +699,12 @@ Kept out to stay small and reliable:
 ### Where future features plug in
 
 - **Marketplace** → replace `MockPaymentAdapter` with a real gateway implementing `charge(order)`;
-  add refunds/payouts on top of the stored order snapshots, and point media storage at object
-  storage in Phase 4.
+  add refunds/payouts on top of the stored order snapshots. Media already uses Django's storage
+  alias, so `DJANGO_MEDIA_STORAGE_BACKEND` can be pointed at object storage without code changes.
+- **Scaling** → Celery tasks and beat schedule are wired up; replace the memory broker only in
+  development, add more tasks as needed, and point the cache/session backend at Redis in
+  production (`CACHE_URL`/`REDIS_URL`). Query caching and invalidation live in `cdsm/caching.py`
+  and the app signal modules.
 - **Richer 3D viewer** → bundle Three.js `DRACOLoader`/`MeshoptDecoder` next to the vendored core and
   serve compressed uploads through `post_model`; the detail template already emits the protected
   model URL, and `model-viewer-runtime.js` is isolated from the classic gallery.

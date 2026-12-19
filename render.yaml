@@ -2,9 +2,14 @@
 # After pushing to GitHub: Render Dashboard -> New -> Blueprint -> pick the repo.
 #
 # Notes:
-# - The free instance has an ephemeral disk, so uploaded media and the SQLite
-#   file are lost on redeploy. See README.md ("Deploying to Render") for how
-#   to attach a persistent disk and/or a PostgreSQL database.
+# - Render's free web instance has an ephemeral disk, so uploaded media is lost
+#   on redeploy unless a persistent disk or object storage is configured. See
+#   README.md ("Deploying to Render") for DATABASE_URL, media and Redis setup.
+# - Production settings are fail-closed: DATABASE_URL is REQUIRED. Set it to a
+#   PostgreSQL connection string in the Render dashboard when creating the
+#   Blueprint (the value is intentionally not stored in this file).
+# - CACHE_URL / REDIS_URL, CELERY_BROKER_URL and DJANGO_MEDIA_ROOT are optional
+#   dashboard values. Without Redis the app uses LocMem cache + DB sessions.
 
 services:
   - type: web
@@ -14,6 +19,8 @@ services:
     buildCommand: "bash build.sh"
     startCommand: "gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120"
     envVars:
+      - key: DJANGO_SETTINGS_MODULE
+        value: "cdsm.settings.production"
       - key: DJANGO_DEBUG
         value: "0"
       - key: DJANGO_SECRET_KEY
@@ -24,8 +31,19 @@ services:
         value: "https://*.onrender.com"
       - key: PYTHON_VERSION
         value: "3.13.7"
-      # Optional: set in the Render dashboard to switch to PostgreSQL.
+      # Render terminates TLS and proxies requests, so trust its X-Forwarded-For
+      # for per-client rate limiting (login/register/purchase/upload).
+      - key: RATE_LIMIT_TRUST_X_FORWARDED_FOR
+        value: "true"
+      # REQUIRED: PostgreSQL connection string (or explicit sqlite:/// path on a
+      # persistent disk). Set this in the Render dashboard.
       - key: DATABASE_URL
+        sync: false
+      # Optional: Redis for cache/sessions and the Celery broker; also set
+      # CELERY_BROKER_URL if it differs from REDIS_URL.
+      - key: REDIS_URL
+        sync: false
+      - key: CELERY_BROKER_URL
         sync: false
       # Optional: set if you attach a persistent disk (e.g. /var/data/media).
       - key: DJANGO_MEDIA_ROOT
