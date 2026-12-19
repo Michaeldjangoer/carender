@@ -1,9 +1,13 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Gallery — CDSM{% endblock %}
+{% block extra_head %}{% include "partials/three_importmap.html" %}{% endblock %}
 
 {% block content %}
-  <section class="hero">
+  <section class="hero" data-car-bg>
+    <canvas class="hero-car-canvas" data-car-bg-canvas aria-hidden="true" hidden></canvas>
+    <span class="visually-hidden" data-car-bg-status role="status" aria-live="polite"></span>
     <div>
       <h1>Where car designers <span class="gradient-text">show their work.</span></h1>
       <p>
@@ -25,6 +29,14 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5"/><path d="M12 12v9"/></svg>
         3D Gallery
       </a>
+      <button type="button"
+              class="btn btn-glass hero-car-toggle"
+              data-car-bg-toggle
+              aria-pressed="false"
+              hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14"/><path d="M3 13l2-5a2 2 0 0 1 1.9-1.3h10.2A2 2 0 0 1 19 8l2 5"/><path d="M3 13h18v4H3z"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>
+        <span data-car-bg-label>3D car background</span>
+      </button>
     </div>
   </section>
 
@@ -133,4 +145,8 @@
       {% endif %}
     </div>
   {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  <script type="module" src="{% static 'js/car-background.js' %}"></script>
 {% endblock %}

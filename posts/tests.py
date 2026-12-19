@@ -1567,6 +1567,23 @@ class Gallery3DTests(MediaTestCase):
         self.assertContains(classic, reverse("gallery_3d"))
         self.assertContains(classic, "3D Gallery")
 
+    def test_landing_car_background_is_optional_and_only_on_gallery(self):
+        gallery = self.client.get(reverse("gallery"))
+        self.assertContains(gallery, "data-car-bg")
+        self.assertContains(gallery, "data-car-bg-toggle")
+        self.assertContains(gallery, "data-car-bg-canvas")
+        self.assertContains(gallery, "js/car-background.js")
+        self.assertContains(gallery, "three.module.min.js")
+        self.assertContains(gallery, 'aria-pressed="false"')
+
+        detail = self.client.get(reverse("post_detail", args=[self.render.pk]))
+        self.assertNotContains(detail, "data-car-bg")
+        self.assertNotContains(detail, "js/car-background.js")
+
+        profile = self.client.get(reverse("profile", args=[self.maya.username]))
+        self.assertNotContains(profile, "data-car-bg")
+        self.assertNotContains(profile, "js/car-background.js")
+
     def test_empty_gallery_3d_state(self):
         # The 3D gallery is a public view, so clear the shared fixture posts
         # inside this test transaction to check the empty state.

@@ -2493,3 +2493,68 @@ textarea.field-input {
     height: clamp(320px, 56vh, 480px);
   }
 }
+
+/* --------------------------------------------------------------------------
+   Phase 2: optional rotating 3D car background on the landing hero only
+   -------------------------------------------------------------------------- */
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.hero > div {
+  position: relative;
+  z-index: 1;
+}
+
+.hero.has-car-bg {
+  min-height: 270px;
+}
+
+.hero-car-canvas {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  right: 0;
+  width: min(60%, 640px);
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.hero.has-car-bg .hero-car-canvas {
+  opacity: 0.72;
+}
+
+.hero-car-toggle {
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .hero.has-car-bg {
+    min-height: 230px;
+  }
+
+  .hero-car-canvas {
+    width: 100%;
+  }
+
+  .hero.has-car-bg .hero-car-canvas {
+    opacity: 0.5;
+  }
+}
