@@ -1,13 +1,15 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .forms import PostForm
-from .models import Like, Post, PostImage
+from .forms import CommentForm, PostForm
+from .models import Comment, Like, Post, PostImage
 
 POSTS_PER_PAGE = 12
 
@@ -16,7 +18,10 @@ def gallery(request):
     posts = (
         Post.objects.select_related("author", "author__profile")
         .prefetch_related("images")
-        .annotate(like_total=Count("likes", distinct=True))
+        .annotate(
+            like_total=Count("likes", distinct=True),
+            comment_total=Count("comments", distinct=True),
+        )
         .order_by("-created_at")
     )
     paginator = Paginator(posts, POSTS_PER_PAGE)
@@ -38,6 +43,7 @@ def post_detail(request, pk):
         request.user.is_authenticated
         and Like.objects.filter(user=request.user, post=post).exists()
     )
+    comments = list(post.comments.select_related("author", "author__profile"))
     return render(
         request,
         "posts/post_detail.html",
@@ -46,6 +52,8 @@ def post_detail(request, pk):
             "images": list(post.images.all()),
             "like_count": like_count,
             "liked": liked,
+            "comments": comments,
+            "comment_form": CommentForm(),
         },
     )
 
@@ -79,6 +87,35 @@ def post_like(request, pk):
         like.delete()
         messages.info(request, "Like removed.")
     return redirect("post_detail", pk=post.pk)
+
+
+@login_required
+@require_POST
+def comment_create(request, pk):
+    post = get_object_or_404(Post, pk=pk)
+    form = CommentForm(request.POST)
+    if form.is_valid():
+        comment = form.save(commit=False)
+        comment.post = post
+        comment.author = request.user
+        comment.save()
+        messages.success(request, "Your comment was posted.")
+    else:
+        messages.error(request, "Your comment could not be posted. Please write something first.")
+    return redirect(f"{reverse('post_detail', args=[post.pk])}#comments")
+
+
+@login_required
+@require_POST
+def comment_delete(request, pk):
+    comment = get_object_or_404(Comment.objects.select_related("post"), pk=pk)
+    # Comment authors and the post's author can remove a comment.
+    if request.user not in (comment.author, comment.post.author):
+        raise PermissionDenied("You can only delete your own comments.")
+    post_pk = comment.post_id
+    comment.delete()
+    messages.info(request, "Comment deleted.")
+    return redirect(f"{reverse('post_detail', args=[post_pk])}#comments")
 
 
 def post_download(request, pk):

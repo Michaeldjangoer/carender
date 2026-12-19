@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
-from .models import Like, Post, PostImage
+from .models import Comment, Like, Post, PostImage
 
 
 def make_image(name="design.png", color=(90, 120, 255)):
@@ -274,3 +274,131 @@ class CreatePostTests(MediaTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "at most 10 images")
         self.assertEqual(Post.objects.count(), 0)
+
+
+class CommentTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.author = User.objects.create_user("maya", password="design-pass-123")
+        cls.author.profile.display_name = "Maya Designs"
+        cls.author.profile.save()
+        cls.reader = User.objects.create_user("reza", password="design-pass-123")
+        cls.reader.profile.display_name = "Reza K."
+        cls.reader.profile.save()
+        cls.stranger = User.objects.create_user("stranger", password="design-pass-123")
+        cls.post = Post.objects.create(author=cls.author, title="Commentable car")
+
+    def test_detail_shows_comment_form_for_logged_in_user(self):
+        self.client.force_login(self.reader)
+        response = self.client.get(reverse("post_detail", args=[self.post.pk]))
+        self.assertContains(response, "Add a comment")
+        self.assertContains(response, reverse("comment_create", args=[self.post.pk]))
+        self.assertContains(response, "Post comment")
+        self.assertNotContains(response, "Log in to comment")
+
+    def test_detail_shows_login_button_for_anonymous(self):
+        response = self.client.get(reverse("post_detail", args=[self.post.pk]))
+        self.assertContains(response, "Log in to comment")
+        self.assertNotContains(response, "Post comment</button>")
+        self.assertContains(response, "No comments yet")
+
+    def test_logged_in_user_can_post_comment(self):
+        self.client.force_login(self.reader)
+        response = self.client.post(
+            reverse("comment_create", args=[self.post.pk]),
+            {"body": "  Love the stance and the wheels.  "},
+        )
+        expected = reverse("post_detail", args=[self.post.pk]) + "#comments"
+        self.assertRedirects(response, expected)
+        comment = Comment.objects.get()
+        self.assertEqual(comment.author, self.reader)
+        self.assertEqual(comment.post, self.post)
+        self.assertEqual(comment.body, "Love the stance and the wheels.")
+
+        detail = self.client.get(reverse("post_detail", args=[self.post.pk]))
+        self.assertContains(detail, "Love the stance and the wheels.")
+        self.assertContains(detail, "Reza K.")
+        self.assertContains(detail, "1 comment")
+        self.assertNotContains(detail, "No comments yet")
+
+    def test_empty_comment_is_rejected(self):
+        self.client.force_login(self.reader)
+        response = self.client.post(
+            reverse("comment_create", args=[self.post.pk]),
+            {"body": "   "},
+            follow=True,
+        )
+        self.assertRedirects(response, reverse("post_detail", args=[self.post.pk]) + "#comments")
+        self.assertContains(response, "could not be posted")
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_too_long_comment_is_rejected(self):
+        self.client.force_login(self.reader)
+        self.client.post(
+            reverse("comment_create", args=[self.post.pk]),
+            {"body": "x" * 1001},
+        )
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_anonymous_post_comment_redirects_to_login(self):
+        response = self.client.post(
+            reverse("comment_create", args=[self.post.pk]),
+            {"body": "Anonymous comment"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_comment_endpoints_reject_get(self):
+        comment = Comment.objects.create(post=self.post, author=self.reader, body="Hi")
+        self.client.force_login(self.reader)
+        self.assertEqual(
+            self.client.get(reverse("comment_create", args=[self.post.pk])).status_code, 405
+        )
+        self.assertEqual(
+            self.client.get(reverse("comment_delete", args=[comment.pk])).status_code, 405
+        )
+
+    def test_comment_author_can_delete_own_comment(self):
+        comment = Comment.objects.create(post=self.post, author=self.reader, body="Oops")
+        self.client.force_login(self.reader)
+        response = self.client.post(reverse("comment_delete", args=[comment.pk]))
+        self.assertRedirects(
+            response, reverse("post_detail", args=[self.post.pk]) + "#comments"
+        )
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_post_author_can_delete_comments_on_their_post(self):
+        comment = Comment.objects.create(post=self.post, author=self.reader, body="Spam")
+        self.client.force_login(self.author)
+        response = self.client.post(reverse("comment_delete", args=[comment.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_unrelated_user_cannot_delete_comment(self):
+        comment = Comment.objects.create(post=self.post, author=self.reader, body="Mine")
+        self.client.force_login(self.stranger)
+        response = self.client.post(reverse("comment_delete", args=[comment.pk]))
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(Comment.objects.count(), 1)
+
+    def test_anonymous_cannot_delete_comment(self):
+        comment = Comment.objects.create(post=self.post, author=self.reader, body="Mine")
+        response = self.client.post(reverse("comment_delete", args=[comment.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])
+        self.assertEqual(Comment.objects.count(), 1)
+
+    def test_comments_are_listed_in_chronological_order(self):
+        Comment.objects.create(post=self.post, author=self.reader, body="First thought")
+        Comment.objects.create(post=self.post, author=self.author, body="Second thought")
+        response = self.client.get(reverse("post_detail", args=[self.post.pk]))
+        self.assertLess(
+            response.content.index(b"First thought"),
+            response.content.index(b"Second thought"),
+        )
+
+    def test_gallery_card_shows_comment_count(self):
+        Comment.objects.create(post=self.post, author=self.reader, body="Hello")
+        response = self.client.get(reverse("gallery"))
+        self.assertContains(response, 'title="1 comment"')

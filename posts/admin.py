@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Like, Post, PostImage
+from .models import Comment, Like, Post, PostImage
 
 
 class PostImageInline(admin.TabularInline):
@@ -24,3 +24,14 @@ class PostAdmin(admin.ModelAdmin):
 class LikeAdmin(admin.ModelAdmin):
     list_display = ("user", "post", "created_at")
     search_fields = ("user__username", "post__title")
+
+
+@admin.register(Comment)
+class CommentAdmin(admin.ModelAdmin):
+    list_display = ("author", "post", "short_body", "created_at")
+    search_fields = ("author__username", "post__title", "body")
+    autocomplete_fields = ("post", "author")
+
+    @admin.display(description="Comment")
+    def short_body(self, obj):
+        return obj.body[:60]

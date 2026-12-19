@@ -1,0 +1,9 @@
+{% with p=avatar_user.profile %}
+  <span class="avatar {{ avatar_class }}{% if p.avatar %} avatar-img{% endif %}" aria-hidden="true">
+    {% if p.avatar %}
+      <img src="{{ p.avatar.url }}" alt="" loading="lazy" decoding="async">
+    {% else %}
+      {{ p.initial }}
+    {% endif %}
+  </span>
+{% endwith %}

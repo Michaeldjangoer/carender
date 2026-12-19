@@ -1221,3 +1221,153 @@ textarea.field-input {
     display: none;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Shared avatars
+   -------------------------------------------------------------------------- */
+
+.avatar.avatar-img {
+  padding: 0;
+  overflow: hidden;
+  background: #101735;
+}
+
+.avatar.avatar-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-sm {
+  width: 38px;
+  height: 38px;
+  font-size: 0.92rem;
+}
+
+/* --------------------------------------------------------------------------
+   Post card stats
+   -------------------------------------------------------------------------- */
+
+.post-card-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.post-card-comments {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+
+.post-card-comments svg {
+  width: 15px;
+  height: 15px;
+  color: #7dd3fc;
+}
+
+/* --------------------------------------------------------------------------
+   Comments
+   -------------------------------------------------------------------------- */
+
+.comments-panel {
+  margin-top: clamp(16px, 2.2vw, 26px);
+}
+
+.comment-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.comment {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.comment-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.comment-head .author-name {
+  display: inline;
+  font-size: 0.93rem;
+}
+
+.comment-head .muted {
+  font-size: 0.8rem;
+}
+
+.comment-body {
+  margin-top: 4px;
+  color: rgba(243, 246, 255, 0.9);
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.comment-delete {
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.comment-form {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  align-items: end;
+}
+
+.comment-form-label {
+  grid-column: 1 / -1;
+  margin-bottom: -4px;
+  font-weight: 650;
+  font-size: 0.93rem;
+}
+
+.comment-form textarea {
+  min-height: 86px;
+}
+
+.comment-form .btn {
+  min-width: 140px;
+}
+
+.comment-login {
+  display: flex;
+}
+
+@media (max-width: 560px) {
+  .comment {
+    flex-wrap: wrap;
+  }
+
+  .comment-delete {
+    margin-left: auto;
+  }
+
+  .comment-form {
+    grid-template-columns: 1fr;
+  }
+
+  .comment-form .btn {
+    width: 100%;
+  }
+}

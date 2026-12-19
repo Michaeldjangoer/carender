@@ -49,7 +49,10 @@ def profile(request, username):
     posts = (
         Post.objects.filter(author=profile_user)
         .prefetch_related("images")
-        .annotate(like_total=Count("likes", distinct=True))
+        .annotate(
+            like_total=Count("likes", distinct=True),
+            comment_total=Count("comments", distinct=True),
+        )
         .order_by("-created_at")
     )
 

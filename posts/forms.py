@@ -2,7 +2,7 @@ from PIL import Image, UnidentifiedImageError
 from django import forms
 from django.core.exceptions import ValidationError
 
-from .models import Post
+from .models import Comment, Post
 from .validators import (
     PROJECT_FILE_EXTENSIONS,
     validate_image_extension,
@@ -105,3 +105,26 @@ class PostForm(forms.ModelForm):
         if errors:
             raise ValidationError(errors)
         return files
+
+
+class CommentForm(forms.ModelForm):
+    class Meta:
+        model = Comment
+        fields = ("body",)
+        labels = {"body": "Add a comment"}
+        widgets = {
+            "body": forms.Textarea(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "rows": 3,
+                    "maxlength": 1000,
+                    "placeholder": "Give feedback, ask about tools, or share what you like about this design…",
+                }
+            )
+        }
+
+    def clean_body(self):
+        body = self.cleaned_data.get("body", "").strip()
+        if not body:
+            raise ValidationError("Comment cannot be empty.")
+        return body

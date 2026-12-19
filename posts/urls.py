@@ -7,5 +7,7 @@ urlpatterns = [
     path("post/new/", views.post_create, name="post_create"),
     path("post/<int:pk>/", views.post_detail, name="post_detail"),
     path("post/<int:pk>/like/", views.post_like, name="post_like"),
+    path("post/<int:pk>/comment/", views.comment_create, name="comment_create"),
     path("post/<int:pk>/download/", views.post_download, name="post_download"),
+    path("comment/<int:pk>/delete/", views.comment_delete, name="comment_delete"),
 ]

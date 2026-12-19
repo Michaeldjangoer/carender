@@ -31,9 +31,15 @@
       <a class="post-card-author" href="{% url 'profile' username=post.author.username %}">
         {{ post.author.profile.name }}
       </a>
-      <span class="post-card-likes" title="{{ post.like_total }} like{{ post.like_total|pluralize }}">
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.4-4.5-10-9.1A5.7 5.7 0 0 1 12 5.5a5.7 5.7 0 0 1 10 6.4C19.4 16.5 12 21 12 21Z"/></svg>
-        {{ post.like_total }}
+      <span class="post-card-stats">
+        <span class="post-card-likes" title="{{ post.like_total }} like{{ post.like_total|pluralize }}">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.4-4.5-10-9.1A5.7 5.7 0 0 1 12 5.5a5.7 5.7 0 0 1 10 6.4C19.4 16.5 12 21 12 21Z"/></svg>
+          {{ post.like_total }}
+        </span>
+        <span class="post-card-comments" title="{{ post.comment_total }} comment{{ post.comment_total|pluralize }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H8l-5 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/></svg>
+          {{ post.comment_total }}
+        </span>
       </span>
     </div>
   </div>
