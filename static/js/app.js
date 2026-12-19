@@ -128,6 +128,34 @@
   }
 
   /* ------------------------------------------------------------------
+     Profile edit page: preview a newly chosen avatar locally before
+     the form is submitted.
+     ------------------------------------------------------------------ */
+  function initAvatarPreview(input, preview) {
+    if (!input || !preview) return;
+    var url = null;
+
+    input.addEventListener("change", function () {
+      var file = input.files && input.files[0];
+      if (!file || !/^image\//.test(file.type || "")) return;
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(file);
+      var span = document.createElement("span");
+      span.className = "avatar avatar-lg avatar-img";
+      var img = document.createElement("img");
+      img.alt = "";
+      img.src = url;
+      span.appendChild(img);
+      preview.innerHTML = "";
+      preview.appendChild(span);
+    });
+
+    window.addEventListener("pagehide", function () {
+      if (url) URL.revokeObjectURL(url);
+    });
+  }
+
+  /* ------------------------------------------------------------------
      Messages quietly fade out after a while (click still dismisses by
      the next request; this just keeps the page tidy).
      ------------------------------------------------------------------ */
@@ -154,6 +182,10 @@
     initProjectFile(
       document.getElementById("id_project_file"),
       document.getElementById("project-file-name")
+    );
+    initAvatarPreview(
+      document.getElementById("id_avatar"),
+      document.getElementById("avatar-preview")
     );
     initMessages();
   });

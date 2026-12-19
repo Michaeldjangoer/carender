@@ -164,3 +164,4 @@ DATA_UPLOAD_MAX_NUMBER_FILES = 30
 # Applied by posts.validators.validate_project_file.
 MAX_PROJECT_FILE_SIZE = 200 * 1024 * 1024  # 200 MB
 MAX_IMAGE_SIZE = 15 * 1024 * 1024  # 15 MB per image
+MAX_AVATAR_SIZE = 2 * 1024 * 1024  # 2 MB per avatar

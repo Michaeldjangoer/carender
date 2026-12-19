@@ -1442,3 +1442,52 @@ textarea.field-input {
     justify-content: flex-start;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Avatar links and profile edit
+   -------------------------------------------------------------------------- */
+
+.avatar-link {
+  display: inline-flex;
+  flex-shrink: 0;
+  border-radius: 50%;
+  text-decoration: none;
+}
+
+.avatar-link:focus-visible {
+  border-radius: 50%;
+}
+
+.avatar-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.avatar-preview-wrap {
+  display: inline-flex;
+}
+
+.avatar-edit-controls {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.checkbox-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.checkbox-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}

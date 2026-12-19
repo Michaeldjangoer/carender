@@ -75,9 +75,9 @@
     <aside class="detail-side">
       <div class="panel glass">
         <div class="author-row">
-          <a class="avatar" href="{% url 'profile' username=post.author.username %}"
+          <a class="avatar-link" href="{% url 'profile' username=post.author.username %}"
              aria-label="View {{ post.author.profile.name }}'s profile">
-            {{ post.author.profile.initial }}
+            {% include "partials/avatar.html" with avatar_user=post.author %}
           </a>
           <div>
             <a class="author-name" href="{% url 'profile' username=post.author.username %}">

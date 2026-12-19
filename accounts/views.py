@@ -3,6 +3,7 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib.auth.views import LoginView, LogoutView
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
@@ -10,7 +11,7 @@ from django.views.decorators.http import require_POST
 
 from posts.models import Post
 
-from .forms import RegisterForm, StyledLoginForm
+from .forms import ProfileForm, RegisterForm, StyledLoginForm
 from .models import Follow
 
 POSTS_PER_PAGE = 12
@@ -82,6 +83,28 @@ def profile(request, username):
             "followers_count": profile_user.followers.count(),
             "following_count": profile_user.following.count(),
         },
+    )
+
+
+@login_required
+def profile_edit(request, username):
+    if request.user.username != username:
+        raise PermissionDenied("You can only edit your own profile.")
+
+    profile = request.user.profile
+    if request.method == "POST":
+        form = ProfileForm(request.POST, request.FILES, instance=profile)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Your profile was updated.")
+            return redirect("profile", username=request.user.username)
+    else:
+        form = ProfileForm(instance=profile)
+
+    return render(
+        request,
+        "accounts/profile_edit.html",
+        {"form": form, "profile_user": request.user},
     )
 
 

@@ -1,5 +1,16 @@
+import os
+import uuid
+from datetime import date
+
 from django.db import models
 from django.contrib.auth.models import User
+
+
+def avatar_upload_path(instance, filename):
+    """Collision-free avatar path that keeps the original extension."""
+    ext = os.path.splitext(filename)[1].lower()
+    today = date.today()
+    return f"avatars/{today:%Y/%m}/{uuid.uuid4().hex}{ext}"
 
 
 class Profile(models.Model):
@@ -16,6 +27,7 @@ class Profile(models.Model):
     )
     display_name = models.CharField(max_length=80, blank=True)
     bio = models.TextField(max_length=500, blank=True)
+    avatar = models.ImageField(upload_to=avatar_upload_path, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

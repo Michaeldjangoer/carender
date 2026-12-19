@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}Edit profile — CDSM{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    <a class="btn btn-glass btn-sm" href="{% url 'profile' username=profile_user.username %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      Back to profile
+    </a>
+  </div>
+
+  <div class="auth-wrap" style="align-items: start; padding-top: 8px;">
+    <section class="auth-card wide glass">
+      <div class="auth-head">
+        <h1>Edit profile</h1>
+        <p>Update how you appear to other designers on CDSM.</p>
+      </div>
+
+      <form method="post" enctype="multipart/form-data" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="form-errors">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        <div class="form-group">
+          <label for="{{ form.avatar.id_for_label }}">{{ form.avatar.label }}</label>
+          <div class="avatar-edit-row">
+            <span id="avatar-preview" class="avatar-preview-wrap">
+              {% include "partials/avatar.html" with avatar_user=profile_user avatar_class="avatar-lg" %}
+            </span>
+            <div class="avatar-edit-controls">
+              <label class="btn btn-glass btn-sm" for="{{ form.avatar.id_for_label }}">Choose image</label>
+              {{ form.avatar }}
+              {% if form.avatar.help_text %}<div class="helptext">{{ form.avatar.help_text }}</div>{% endif %}
+            </div>
+          </div>
+          {{ form.avatar.errors }}
+        </div>
+
+        {% include "partials/field.html" with field=form.display_name %}
+        {% include "partials/field.html" with field=form.bio %}
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-block">Save changes</button>
+          <a class="btn btn-glass btn-block" href="{% url 'profile' username=profile_user.username %}">Cancel</a>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}
