@@ -22,6 +22,14 @@ def gallery(request):
     if current_feed != "following" or not request.user.is_authenticated:
         current_feed = "latest"
 
+    search_query = request.GET.get("q", "").strip()[:100]
+    kind_choices = list(Post.Kind.choices)
+    kind_labels = dict(kind_choices)
+    selected_kind = request.GET.get("kind", "").strip()
+    if selected_kind not in kind_labels:
+        selected_kind = ""
+    selected_kind_label = kind_labels.get(selected_kind, "")
+
     posts = (
         visible_posts(request.user, Post.objects.all())
         .select_related("author", "author__profile", "project")
@@ -35,6 +43,17 @@ def gallery(request):
     if current_feed == "following":
         following_ids = request.user.following.values_list("following_id", flat=True)
         posts = posts.filter(Q(author__in=following_ids) | Q(author=request.user))
+    if selected_kind:
+        posts = posts.filter(kind=selected_kind)
+    if search_query:
+        posts = posts.filter(
+            Q(title__icontains=search_query)
+            | Q(description__icontains=search_query)
+            | Q(body__icontains=search_query)
+            | Q(author__username__icontains=search_query)
+            | Q(author__profile__display_name__icontains=search_query)
+            | Q(project__title__icontains=search_query)
+        )
 
     paginator = Paginator(posts, POSTS_PER_PAGE)
     page_obj = paginator.get_page(request.GET.get("page"))
@@ -45,6 +64,11 @@ def gallery(request):
             "page_obj": page_obj,
             "total_posts": paginator.count,
             "current_feed": current_feed,
+            "search_query": search_query,
+            "selected_kind": selected_kind,
+            "selected_kind_label": selected_kind_label,
+            "kind_choices": kind_choices,
+            "is_filtered": bool(search_query or selected_kind),
         },
     )
 

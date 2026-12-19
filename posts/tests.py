@@ -1140,3 +1140,204 @@ class PrivateProjectVisibilityTests(MediaTestCase):
         self.assertEqual(comment_response.status_code, 404)
         self.assertEqual(Like.objects.count(), 0)
         self.assertEqual(Comment.objects.count(), 0)
+
+
+class GallerySearchFilterTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.maya.profile.display_name = "Maya Designs"
+        cls.maya.profile.save()
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+        cls.reza.profile.display_name = "Reza K."
+        cls.reza.profile.save()
+
+        cls.project = Project.objects.create(owner=cls.maya, title="Le Mans Aero")
+        cls.post_3d = Post.objects.create(
+            author=cls.maya,
+            kind="render3d",
+            title="Le Mans clay render",
+            description="Blender lighting study",
+            project=cls.project,
+        )
+        cls.post_2d = Post.objects.create(
+            author=cls.maya,
+            kind="render2d",
+            title="Interior sketch",
+            description="Cockpit ergonomics",
+        )
+        cls.article = Post.objects.create(
+            author=cls.maya,
+            kind="article",
+            title="Aero process article",
+            body="Downforce and CFD notes.",
+        )
+        cls.video = Post.objects.create(
+            author=cls.reza,
+            kind="video",
+            title="Reza modeling timelapse",
+            video_url="https://www.youtube.com/watch?v=abc",
+        )
+        cls.file_post = Post.objects.create(
+            author=cls.reza,
+            kind="file",
+            title="Reza 3D model",
+            external_url="https://example.com/model",
+        )
+
+        cls.private_project = Project.objects.create(
+            owner=cls.maya, title="Secret Aero", visibility="private"
+        )
+        cls.secret = Post.objects.create(
+            author=cls.maya,
+            project=cls.private_project,
+            kind="render3d",
+            title="Secret hypercar",
+            description="Blender hidden notes",
+        )
+
+    def gallery_get(self, params=None):
+        return self.client.get(reverse("gallery"), params or {})
+
+    def test_gallery_renders_search_and_kind_filters(self):
+        response = self.gallery_get()
+        self.assertContains(response, 'id="gallery-q"')
+        self.assertContains(response, 'name="q"')
+        self.assertContains(response, reverse("gallery") + "?kind=render3d")
+        self.assertContains(response, reverse("gallery") + "?kind=video")
+        self.assertContains(response, "3D Render")
+        self.assertContains(response, "3D File")
+        self.assertContains(response, "All")
+
+    def test_search_by_title_description_body_author_and_project(self):
+        cases = [
+            ("Le Mans clay", "Le Mans clay render"),
+            ("Blender lighting", "Le Mans clay render"),
+            ("CFD", "Aero process article"),
+            ("Reza K.", "Reza 3D model"),
+            ("Le Mans Aero", "Le Mans clay render"),
+        ]
+        for query, expected in cases:
+            with self.subTest(query=query):
+                response = self.gallery_get({"q": query})
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, expected)
+                self.assertGreaterEqual(response.context["total_posts"], 1)
+
+        by_author = self.gallery_get({"q": "Reza K."})
+        self.assertEqual(by_author.context["total_posts"], 2)
+        self.assertContains(by_author, "Reza modeling timelapse")
+        self.assertNotContains(by_author, "Le Mans clay render")
+
+    def test_search_is_case_insensitive_and_query_persists_in_form(self):
+        response = self.gallery_get({"q": "le mans CLAY"})
+        self.assertContains(response, "Le Mans clay render")
+        self.assertContains(response, 'value="le mans CLAY"')
+        self.assertEqual(response.context["search_query"], "le mans CLAY")
+
+    def test_kind_filter_each_kind(self):
+        cases = [
+            ("render2d", "Interior sketch", "Le Mans clay render"),
+            ("article", "Aero process article", "Interior sketch"),
+            ("video", "Reza modeling timelapse", "Aero process article"),
+            ("file", "Reza 3D model", "Reza modeling timelapse"),
+        ]
+        for kind, expected, absent in cases:
+            with self.subTest(kind=kind):
+                response = self.gallery_get({"kind": kind})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["selected_kind"], kind)
+                self.assertEqual(response.context["total_posts"], 1)
+                self.assertContains(response, expected)
+                self.assertNotContains(response, absent)
+
+    def test_unknown_kind_is_ignored(self):
+        response = self.gallery_get({"kind": "not-a-kind"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["selected_kind"], "")
+        self.assertEqual(response.context["total_posts"], 5)
+        self.assertFalse(response.context["is_filtered"])
+
+    def test_combined_search_and_kind_filter(self):
+        response = self.gallery_get({"q": "Aero", "kind": "article"})
+        self.assertEqual(response.context["total_posts"], 1)
+        self.assertContains(response, "Aero process article")
+        self.assertNotContains(response, "Le Mans clay render")
+
+        none = self.gallery_get({"q": "Le Mans clay", "kind": "article"})
+        self.assertEqual(none.context["total_posts"], 0)
+        self.assertContains(none, "No results found")
+        self.assertContains(none, "Clear filters")
+
+    def test_empty_search_result_state(self):
+        response = self.gallery_get({"q": "nonexistent zzz"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "No results found")
+        self.assertContains(response, "Clear filters")
+        self.assertNotContains(response, "The gallery is empty for now")
+        self.assertNotContains(response, "Your following feed is quiet")
+
+    def test_private_project_items_never_appear_in_search_for_others(self):
+        anon = self.gallery_get({"q": "Secret"})
+        self.assertEqual(anon.context["total_posts"], 0)
+        self.assertContains(anon, "No results found")
+        self.assertNotContains(anon, "Secret hypercar")
+
+        self.client.force_login(self.reza)
+        other = self.gallery_get({"q": "Blender hidden"})
+        self.assertEqual(other.context["total_posts"], 0)
+        self.assertNotContains(other, "Secret hypercar")
+        other_kind = self.gallery_get({"kind": "render3d"})
+        self.assertNotContains(other_kind, "Secret hypercar")
+        self.assertEqual(other_kind.context["total_posts"], 1)
+
+        self.client.force_login(self.maya)
+        owner = self.gallery_get({"q": "Secret"})
+        self.assertEqual(owner.context["total_posts"], 1)
+        self.assertContains(owner, "Secret hypercar")
+        owner_kind = self.gallery_get({"kind": "render3d"})
+        self.assertEqual(owner_kind.context["total_posts"], 2)
+
+    def test_following_feed_combines_with_search_and_kind(self):
+        Follow.objects.create(follower=self.reza, following=self.maya)
+        self.client.force_login(self.reza)
+
+        searched = self.gallery_get({"feed": "following", "q": "Le Mans"})
+        self.assertEqual(searched.context["current_feed"], "following")
+        self.assertEqual(searched.context["total_posts"], 1)
+        self.assertContains(searched, "Le Mans clay render")
+        self.assertNotContains(searched, "Reza modeling timelapse")
+        self.assertContains(searched, 'name="feed" value="following"')
+
+        filtered = self.gallery_get({"feed": "following", "kind": "video"})
+        self.assertEqual(filtered.context["total_posts"], 1)
+        self.assertContains(filtered, "Reza modeling timelapse")
+        self.assertNotContains(filtered, "Le Mans clay render")
+        self.assertNotContains(filtered, "Secret hypercar")
+
+    def test_search_query_is_escaped_in_html(self):
+        response = self.gallery_get({"q": "<script>alert(1)</script>"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "&lt;script&gt;alert(1)&lt;/script&gt;")
+        self.assertNotContains(response, "<script>alert(1)</script>")
+
+    def test_pagination_preserves_search_and_kind(self):
+        for index in range(13):
+            Post.objects.create(
+                author=self.maya,
+                kind="sketch",
+                title=f"Batch aero test {index}",
+            )
+        response = self.gallery_get({"q": "Batch aero", "kind": "sketch"})
+        self.assertEqual(response.context["total_posts"], 13)
+        self.assertContains(response, "Batch aero test")
+        self.assertContains(
+            response, 'href="?q=Batch+aero&amp;kind=sketch&amp;page=2"'
+        )
+
+        page_two = self.gallery_get(
+            {"q": "Batch aero", "kind": "sketch", "page": "2"}
+        )
+        self.assertEqual(page_two.context["total_posts"], 13)
+        self.assertEqual(len(page_two.context["page_obj"]), 1)
+        self.assertContains(page_two, 'href="?q=Batch+aero&amp;kind=sketch&amp;page=1"')
