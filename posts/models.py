@@ -96,6 +96,10 @@ class Post(models.Model):
         indexes = [
             models.Index(fields=["kind"]),
             models.Index(fields=["project", "order_in_project"]),
+            models.Index(fields=["-created_at"]),
+            models.Index(fields=["author", "-created_at"]),
+            models.Index(fields=["author", "kind", "-created_at"]),
+            models.Index(fields=["kind", "-created_at"]),
         ]
 
     def __str__(self):
@@ -156,6 +160,9 @@ class PostImage(models.Model):
 
     class Meta:
         ordering = ["order", "id"]
+        indexes = [
+            models.Index(fields=["post", "order", "id"]),
+        ]
 
     def __str__(self):
         return f"Image {self.order} of {self.post.title}"

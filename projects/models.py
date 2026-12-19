@@ -32,6 +32,9 @@ class Project(models.Model):
         indexes = [
             models.Index(fields=["visibility"]),
             models.Index(fields=["owner", "visibility"]),
+            models.Index(fields=["-created_at"]),
+            models.Index(fields=["visibility", "-created_at"]),
+            models.Index(fields=["owner", "visibility", "-created_at"]),
         ]
 
     def __str__(self):

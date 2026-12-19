@@ -84,6 +84,9 @@ class Follow(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["following", "-created_at"]),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["follower", "following"],

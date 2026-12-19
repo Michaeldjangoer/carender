@@ -273,6 +273,9 @@ class Order(models.Model):
             models.Index(fields=["buyer", "payment_status"]),
             models.Index(fields=["seller", "payment_status"]),
             models.Index(fields=["product", "payment_status"]),
+            models.Index(fields=["buyer", "product", "payment_status"]),
+            models.Index(fields=["seller", "payment_status", "-paid_at"]),
+            models.Index(fields=["payment_status", "created_at"]),
         ]
 
     def __str__(self):
