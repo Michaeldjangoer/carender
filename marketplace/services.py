@@ -1,5 +1,6 @@
 """Marketplace business logic, independent from HTTP views and gateways."""
 
+import logging
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.conf import settings
@@ -8,6 +9,17 @@ from django.utils import timezone
 
 from .models import Order
 from .payments import get_payment_adapter
+
+logger = logging.getLogger(__name__)
+
+
+def _queue_purchase_receipt(order_id):
+    from .tasks import send_purchase_receipt
+
+    try:
+        send_purchase_receipt.delay(order_id)
+    except Exception:
+        logger.exception("Could not enqueue receipt for order %s", order_id)
 
 DEFAULT_COMMISSION_RATE = Decimal("0.01")
 
@@ -140,6 +152,7 @@ def mark_order_paid(order, adapter=None):
             "updated_at",
         ]
     )
+    transaction.on_commit(lambda: _queue_purchase_receipt(locked.pk))
     return locked
 
 
