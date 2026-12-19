@@ -11,19 +11,31 @@ unstable connections.
 
 ---
 
-## Features (MVP)
+## Features (Phase 1)
 
 - **Accounts** — register, log in, log out using Django's default `User` model plus a small
-  `Profile` (display name, bio).
+  `Profile` (display name, bio, avatar). Logged-in users can edit their own profile and upload,
+  replace or remove an avatar (JPG/PNG/WebP/GIF, up to 2 MB).
 - **Create a post** — title, description, **one or multiple images**, and an optional **project
   file** (`.blend`, `.fbx`, `.obj`, `.glb`, `.gltf`, `.stl`, `.usdz`, `.max`, `.c4d`, `.ma`, `.mb`,
   `.spp`, `.sbsar`, `.zip`, `.rar`, `.7z`).
 - **Gallery** — all posts in a responsive card grid, newest first, with pagination.
 - **Post detail** — image carousel (previous / next buttons + dots) for posts with multiple images,
-  author name linked to their profile, description, like button with count, and a
-  **Download Project File** button when a file exists.
+  author avatar and name linked to their profile, description, like button with count, a
+  **Download Project File** button when a file exists, and a comments section.
 - **Likes** — one like per user per post; click again to remove it.
-- **Profile** — public page listing all posts by a user, with their stats and a shortcut to upload.
+- **Comments** — logged-in visitors can comment on any post (up to 1000 characters). Comments are
+  listed oldest first; the comment author and the post's author can delete a comment. Anonymous
+  visitors see a "Log in to comment" link instead of the form.
+- **Follow system** — follow or unfollow another designer from their profile page. Profiles show
+  follower and following counts (self-follow and duplicate follows are prevented).
+- **Personal following feed** — logged-in users get **Latest designs / Following** tabs at the top of
+  the gallery. The Following feed shows posts from designers they follow plus their own posts.
+- **Profile edit** — `/u/<username>/edit/` lets users update their display name, bio and avatar.
+  Editing someone else's profile is forbidden (403).
+- **Profile** — public page listing all posts by a user, their avatar, design/follower/following
+  stats, follow button (or Edit profile / New design shortcuts for the owner), and a shortcut to
+  upload.
 - **Consistent navigation bar** on every page: logo → Gallery, Upload, Profile, and Log in / Sign up
   or Log out.
 - **Responsive** — works on desktop, tablet and mobile.
@@ -58,26 +70,27 @@ cdsm/
 │   ├── urls.py
 │   ├── wsgi.py
 │   └── asgi.py
-├── accounts/                 # Users: profile, registration, login/logout
-│   ├── models.py             # Profile
-│   ├── forms.py              # RegisterForm, StyledLoginForm
+├── accounts/                 # Users: profile, avatar, follows, registration, login/logout
+│   ├── models.py             # Profile, Follow
+│   ├── forms.py              # RegisterForm, StyledLoginForm, ProfileForm
 │   ├── signals.py            # Auto-creates a Profile for every new User
+│   ├── templates/widgets/    # avatar_input.html (custom clearable avatar widget)
 │   ├── views.py
 │   └── urls.py
-├── posts/                    # Posts, images, likes, downloads
-│   ├── models.py             # Post, PostImage, Like
+├── posts/                    # Posts, images, likes, comments, downloads
+│   ├── models.py             # Post, PostImage, Like, Comment
 │   ├── validators.py         # Allowed extensions, file-size limits
-│   ├── forms.py              # PostForm (multiple images + optional project file)
+│   ├── forms.py              # PostForm (multiple images + project file), CommentForm
 │   ├── views.py
 │   └── urls.py
 ├── templates/
 │   ├── base.html             # Navigation bar, messages, footer
-│   ├── partials/             # field.html, pagination.html
+│   ├── partials/             # field.html, avatar.html, pagination.html
 │   ├── posts/                # gallery, post_detail, post_create, _post_card
-│   └── accounts/             # login, register, profile
+│   └── accounts/             # login, register, profile, profile_edit
 ├── static/
 │   ├── css/style.css         # Liquid Glass design system
-│   └── js/app.js             # Carousel, image previews, message fade
+│   └── js/app.js             # Carousel, image previews, avatar preview, message fade
 ├── media/                    # Uploaded images/files (created at runtime, not in git)
 └── db.sqlite3                # Local database (created by migrate, not in git)
 ```
@@ -87,10 +100,15 @@ cdsm/
 | Model | Purpose |
 | --- | --- |
 | `auth.User` | Django's built-in user (username, email, password). |
-| `accounts.Profile` | One-to-one with `User`: `display_name`, `bio`. Created automatically. |
+| `accounts.Profile` | One-to-one with `User`: `display_name`, `bio`, `avatar`. Created automatically. |
+| `accounts.Follow` | `follower` → `following` unique pair, with a check constraint preventing self-follow. |
 | `posts.Post` | `author`, `title`, `description`, optional `project_file` (+ original filename). |
 | `posts.PostImage` | Images belonging to a post, ordered (`order`), stored in `media/posts/images/YYYY/MM/`. |
 | `posts.Like` | Unique `(user, post)` pair. Like count is computed, never stored twice. |
+| `posts.Comment` | `post`, `author`, `body` (max 1000 chars), timestamps; newest models ordered oldest first. |
+
+Avatars are stored under `media/avatars/YYYY/MM/` with collision-free random names. The original
+filename extension is preserved and checked against a narrow image allowlist.
 
 Uploaded files get a random name on disk (so two designers can both upload `car.blend` without
 clashing), while the original filename is kept for display and for the download header.
@@ -144,9 +162,14 @@ Then visit <http://127.0.0.1:8000/admin/>.
 | `/` | Home / Gallery | Public |
 | `/post/<id>/` | Post detail | Public |
 | `/post/new/` | Create new post | Logged in (otherwise redirected to login) |
+| `/?feed=following` | Personal following feed (falls back to Latest for guests) | Logged in |
 | `/post/<id>/like/` | Toggle like (POST) | Logged in |
+| `/post/<id>/comment/` | Add a comment (POST) | Logged in |
+| `/comment/<id>/delete/` | Delete a comment (POST; comment author or post author) | Logged in |
 | `/post/<id>/download/` | Download project file | Public |
 | `/u/<username>/` | User profile | Public |
+| `/u/<username>/edit/` | Edit own profile (display name, bio, avatar) | Owner only |
+| `/u/<username>/follow/` | Toggle follow (POST; self-follow rejected) | Logged in |
 | `/login/` | Log in | Public |
 | `/register/` | Register | Public |
 | `/logout/` | Log out (POST) | Logged in |
@@ -160,10 +183,15 @@ Then visit <http://127.0.0.1:8000/admin/>.
 python manage.py test
 ```
 
-31 tests cover registration, login/logout and safe `next` redirects, gallery listing and empty
+71 tests cover registration, login/logout and safe `next` redirects, gallery listing and empty
 state, navigation links, post detail content, carousel controls, likes (toggle, anonymous redirect,
 method restriction), project-file download headers, upload validation (missing images, too many
-images, unsupported project file, fake image bytes), profiles, and original-filename preservation.
+images, unsupported project file, fake image bytes), profiles, original-filename preservation,
+comments (create, empty/too-long rejection, chronological order, delete permissions, login
+prompts), follows (toggle, self-follow blocked, duplicate DB constraint, follower counts, profile
+button states), the personal following feed (followed + own posts, unfollowing, anonymous
+fallback), profile editing (owner-only 403, validation), and avatar upload/replace/remove
+(fake image, narrow extension allowlist, size limit, display on profiles and posts).
 Tests use a temporary media directory and never touch your real `media/` folder.
 
 ---
@@ -216,9 +244,9 @@ media and `db.sqlite3` disappear whenever the service redeploys or restarts. For
 - Or create a Render **PostgreSQL** instance and set `DATABASE_URL` to its connection string, and
   keep media on a persistent disk (or move to object storage later).
 
-Large uploads: the app accepts images up to 15 MB each (max 10 per post) and project files up to
-200 MB. Set `MAX_PROJECT_FILE_SIZE` / `MAX_IMAGE_SIZE` in `cdsm/settings.py` if you need different
-limits.
+Large uploads: the app accepts images up to 15 MB each (max 10 per post), avatars up to 2 MB and
+project files up to 200 MB. Set `MAX_PROJECT_FILE_SIZE` / `MAX_IMAGE_SIZE` / `MAX_AVATAR_SIZE` in
+`cdsm/settings.py` if you need different limits.
 
 ---
 
@@ -234,21 +262,26 @@ limits.
   `aria-pressed` on the like button, `aria-live` on the image counter and messages, keyboard arrows
   work on the image carousel, and `prefers-reduced-motion` disables transitions.
 
-### Deliberately not in the MVP
+### Deliberately not in Phase 1
 
-Kept out to stay small and reliable, per the MVP brief:
+Kept out to stay small and reliable:
 
-- Comments, follows, notifications, search, marketplace / paid files, password reset emails.
-- A 3D viewer. Three.js is part of the roadmap: the plan is to add a **lazy-loaded** viewer on the
-  post detail page for `.glb`/`.gltf` files — serving the library from our own static files (not a
-  CDN) and only downloading it when a visitor clicks "View in 3D", so gallery and detail pages stay
-  fast on slow connections.
+- Notifications, full-text search, gallery filters, password reset emails.
+- **Phase 1.5 (next):** Projects with mixed content (3D/2D renders, sketches, videos, articles,
+  `.blend`/`.glb` files or external links), `Post.kind`, Markdown articles/READMEs (sanitized with
+  `nh3`), and profile sections/tabs (Projects, 3D Files, Articles, Videos, Resume).
+- Marketplace / paid files and a 3D viewer. Three.js is part of the roadmap: the plan is to add a
+  **lazy-loaded** viewer on the post detail page for `.glb`/`.gltf` files — serving the library from
+  our own static files (not a CDN) and only downloading it when a visitor clicks "View in 3D", so
+  gallery and detail pages stay fast on slow connections.
 - Real-time upload progress bars/chunked uploads (useful for large `.blend` files on unstable links).
 
 ### Where future features plug in
 
-- **Comments / follows** → new models in `posts` or a new `social` app; `Post` and `User` already
-  have stable primary keys and related names (`post.likes`, `user.posts`).
+- **Projects / content kinds** → a new `projects` app plus additive `Post` fields (`kind`, `project`
+  FK, `order_in_project`, Markdown `body`, `video_url`, `external_url`).
+- **Profile sections** → extend `Profile` with headline/location/website/resume fields and derive
+  profile tabs from the user's projects and classified posts.
 - **Marketplace** → add `price`/`is_for_sale` fields to `Post` or a `Listing` model pointing at
   `Post`; the existing download view is the natural place to add entitlement checks.
 - **3D viewer** → extend `post_detail` context with the file URL and add a small module to
