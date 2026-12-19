@@ -6,7 +6,14 @@ import sys
 
 def main():
     """Run administrative tasks."""
-    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'cdsm.settings')
+    if not os.environ.get("DJANGO_SETTINGS_MODULE"):
+        # Preserve the old DJANGO_DEBUG=0 switch while keeping explicit
+        # settings modules available for real deployments.
+        debug = os.environ.get("DJANGO_DEBUG", "1") == "1"
+        default_module = (
+            "cdsm.settings.development" if debug else "cdsm.settings.production"
+        )
+        os.environ["DJANGO_SETTINGS_MODULE"] = default_module
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:
@@ -18,5 +25,5 @@ def main():
     execute_from_command_line(sys.argv)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
