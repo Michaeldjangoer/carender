@@ -14,6 +14,10 @@ from .models import Comment, Like, Post
 from .utils import delete_post_files
 
 POSTS_PER_PAGE = 12
+MODEL_CONTENT_TYPES = {
+    ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json",
+}
 
 
 def gallery(request):
@@ -245,3 +249,25 @@ def post_download(request, pk):
         filename=filename,
     )
     return response
+
+
+@require_GET
+def post_model(request, pk):
+    """Serve an uploaded .glb/.gltf inline for the lazy Three.js viewer.
+
+    Uses the same visibility filter as downloads, so models attached to
+    private projects stay hidden from non-owners.
+    """
+    post = get_object_or_404(
+        visible_posts(request.user).select_related("project"), pk=pk
+    )
+    content_type = MODEL_CONTENT_TYPES.get(post.project_file_extension)
+    if not post.is_viewable_model or not content_type:
+        raise Http404("This post has no viewable 3D model.")
+
+    return FileResponse(
+        post.project_file.open("rb"),
+        as_attachment=False,
+        filename=post.project_file_name,
+        content_type=content_type,
+    )

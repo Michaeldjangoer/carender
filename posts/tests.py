@@ -1341,3 +1341,112 @@ class GallerySearchFilterTests(TestCase):
         self.assertEqual(page_two.context["total_posts"], 13)
         self.assertEqual(len(page_two.context["page_obj"]), 1)
         self.assertContains(page_two, 'href="?q=Batch+aero&amp;kind=sketch&amp;page=1"')
+
+
+class ModelViewerTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+
+        cls.glb = Post.objects.create(
+            author=cls.maya,
+            kind="file",
+            title="GLB concept car",
+            project_file=SimpleUploadedFile("car.glb", b"glTF-GLB-BYTES"),
+        )
+        cls.gltf = Post.objects.create(
+            author=cls.maya,
+            kind="file",
+            title="GLTF concept car",
+            project_file=SimpleUploadedFile(
+                "car.gltf", b'{"asset":{"version":"2.0"}}'
+            ),
+        )
+        cls.blend = Post.objects.create(
+            author=cls.maya,
+            kind="file",
+            title="Blend source file",
+            project_file=SimpleUploadedFile("car.blend", b"BLEND-DATA"),
+        )
+        cls.no_file = Post.objects.create(
+            author=cls.maya, kind="article", title="Text only", body="Hello"
+        )
+
+        cls.private_project = Project.objects.create(
+            owner=cls.maya, title="Secret Model Project", visibility="private"
+        )
+        cls.private_glb = Post.objects.create(
+            author=cls.maya,
+            kind="file",
+            title="Private GLB",
+            project=cls.private_project,
+            project_file=SimpleUploadedFile("secret.glb", b"SECRET-GLB"),
+        )
+
+    def test_detail_shows_lazy_viewer_for_glb_and_gltf_only(self):
+        for post in (self.glb, self.gltf):
+            with self.subTest(post=post.title):
+                response = self.client.get(reverse("post_detail", args=[post.pk]))
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "data-model-viewer")
+                self.assertContains(
+                    response, f'data-model-url="{reverse("post_model", args=[post.pk])}"'
+                )
+                self.assertContains(response, "View in 3D")
+                self.assertContains(response, "js/model-viewer.js")
+                self.assertContains(response, "three.module.min.js")
+                self.assertContains(response, "importmap")
+
+        for post in (self.blend, self.no_file):
+            with self.subTest(post=post.title):
+                response = self.client.get(reverse("post_detail", args=[post.pk]))
+                self.assertEqual(response.status_code, 200)
+                self.assertNotContains(response, "data-model-viewer")
+                self.assertNotContains(response, "js/model-viewer.js")
+                self.assertNotContains(response, "importmap")
+
+    def test_model_endpoint_serves_inline_glb_and_gltf(self):
+        cases = (
+            (self.glb, "model/gltf-binary", b"glTF-GLB-BYTES"),
+            (self.gltf, "model/gltf+json", b'{"asset":{"version":"2.0"}}'),
+        )
+        for post, content_type, payload in cases:
+            with self.subTest(post=post.title):
+                response = self.client.get(reverse("post_model", args=[post.pk]))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response["Content-Type"], content_type)
+                self.assertNotIn("attachment", response["Content-Disposition"])
+                self.assertEqual(b"".join(response.streaming_content), payload)
+
+    def test_non_model_and_missing_files_are_404(self):
+        self.assertEqual(
+            self.client.get(reverse("post_model", args=[self.blend.pk])).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(reverse("post_model", args=[self.no_file.pk])).status_code,
+            404,
+        )
+
+    def test_model_endpoint_only_allows_get(self):
+        response = self.client.post(reverse("post_model", args=[self.glb.pk]))
+        self.assertEqual(response.status_code, 405)
+
+    def test_private_project_model_is_hidden_from_non_owners(self):
+        url = reverse("post_model", args=[self.private_glb.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.client.force_login(self.maya)
+        owner_response = self.client.get(url)
+        self.assertEqual(owner_response.status_code, 200)
+        self.assertEqual(
+            b"".join(owner_response.streaming_content), b"SECRET-GLB"
+        )
+
+        detail = self.client.get(reverse("post_detail", args=[self.private_glb.pk]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, "data-model-viewer")

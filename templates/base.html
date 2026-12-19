@@ -7,6 +7,7 @@
   <meta name="description" content="{% block meta_description %}CDSM is a social gallery where car designers, concept artists and 3D modelers share their work.{% endblock %}">
   <meta name="theme-color" content="#0a1030">
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  {% block extra_head %}{% endblock %}
 </head>
 <body>
   <header class="site-header">
@@ -87,5 +88,6 @@
   </footer>
 
   <script src="{% static 'js/app.js' %}" defer></script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

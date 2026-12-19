@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% load cdsm_markdown %}
+{% load cdsm_markdown static %}
 
 {% block title %}{{ post.title }} — CDSM{% endblock %}
 {% block meta_description %}{{ post.title }} by {{ post.author.profile.name }} on CDSM.{% endblock %}
+{% block extra_head %}{% if post.is_viewable_model %}{% include "partials/three_importmap.html" %}{% endif %}{% endblock %}
 
 {% block content %}
   <div class="back-row">
@@ -191,6 +192,49 @@
         </div>
       {% endif %}
 
+      {% if post.is_viewable_model %}
+        <div class="panel glass model-viewer-panel"
+             data-model-viewer
+             data-model-url="{% url 'post_model' pk=post.pk %}"
+             data-model-name="{{ post.project_file_name }}">
+          <div class="model-viewer-head">
+            <div class="file-info">
+              <span class="muted">3D model preview</span>
+              <span class="file-name">
+                {{ post.project_file_name }}
+                <span class="file-ext">{{ post.project_file_extension }}</span>
+              </span>
+            </div>
+            <button type="button"
+                    class="btn btn-glass btn-sm"
+                    data-model-viewer-toggle
+                    aria-expanded="false"
+                    aria-controls="model-viewer-stage-{{ post.pk }}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9Z"/><path d="m4 7.5 8 4.5 8-4.5"/><path d="M12 12v9"/></svg>
+              <span data-model-viewer-toggle-label>View in 3D</span>
+            </button>
+          </div>
+          <p class="model-viewer-hint muted" data-model-viewer-hint>
+            The lightweight viewer loads only when you click. Drag to rotate, scroll or use the buttons to zoom.
+          </p>
+          <div class="model-viewer-stage"
+               id="model-viewer-stage-{{ post.pk }}"
+               data-model-viewer-stage
+               hidden>
+            <canvas class="model-viewer-canvas"
+                    data-model-viewer-canvas
+                    tabindex="0"
+                    aria-label="Interactive 3D preview of {{ post.project_file_name }}"></canvas>
+            <div class="model-viewer-status" data-model-viewer-status role="status" aria-live="polite"></div>
+            <div class="model-viewer-controls" data-model-viewer-controls hidden>
+              <button type="button" class="btn btn-glass btn-sm" data-model-viewer-zoom-in aria-label="Zoom in">+</button>
+              <button type="button" class="btn btn-glass btn-sm" data-model-viewer-zoom-out aria-label="Zoom out">&minus;</button>
+              <button type="button" class="btn btn-glass btn-sm" data-model-viewer-reset>Reset</button>
+            </div>
+          </div>
+        </div>
+      {% endif %}
+
       {% if post.kind == 'video' and post.video_url %}
         <div class="panel glass">
           <div class="download-card">
@@ -284,4 +328,10 @@
       </div>
     {% endif %}
   </section>
+{% endblock %}
+
+{% block scripts %}
+  {% if post.is_viewable_model %}
+    <script type="module" src="{% static 'js/model-viewer.js' %}"></script>
+  {% endif %}
 {% endblock %}

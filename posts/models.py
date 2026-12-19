@@ -136,6 +136,13 @@ class Post(models.Model):
     def project_file_extension(self):
         return os.path.splitext(self.project_file.name)[1].lower()
 
+    @property
+    def is_viewable_model(self):
+        return (
+            bool(self.project_file)
+            and self.project_file_extension in {".glb", ".gltf"}
+        )
+
 
 class PostImage(models.Model):
     post = models.ForeignKey(
