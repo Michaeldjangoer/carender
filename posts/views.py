@@ -6,10 +6,12 @@ from django.db.models import Count, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
+from .access import can_view_post, visible_posts
 from .forms import CommentForm, PostForm
-from .models import Comment, Like, Post, PostImage
+from .models import Comment, Like, Post
+from .utils import delete_post_files
 
 POSTS_PER_PAGE = 12
 
@@ -21,7 +23,8 @@ def gallery(request):
         current_feed = "latest"
 
     posts = (
-        Post.objects.select_related("author", "author__profile")
+        visible_posts(request.user, Post.objects.all())
+        .select_related("author", "author__profile", "project")
         .prefetch_related("images")
         .annotate(
             like_total=Count("likes", distinct=True),
@@ -48,9 +51,14 @@ def gallery(request):
 
 def post_detail(request, pk):
     post = get_object_or_404(
-        Post.objects.select_related("author", "author__profile").prefetch_related("images"),
+        Post.objects.select_related("author", "author__profile", "project").prefetch_related(
+            "images"
+        ),
         pk=pk,
     )
+    if not can_view_post(request.user, post):
+        raise Http404("Post not found.")
+
     like_count = post.likes.count()
     liked = (
         request.user.is_authenticated
@@ -67,6 +75,7 @@ def post_detail(request, pk):
             "liked": liked,
             "comments": comments,
             "comment_form": CommentForm(),
+            "is_owner": request.user.is_authenticated and request.user == post.author,
         },
     )
 
@@ -74,25 +83,87 @@ def post_detail(request, pk):
 @login_required
 def post_create(request):
     if request.method == "POST":
-        form = PostForm(request.POST, request.FILES)
+        form = PostForm(request.POST, request.FILES, user=request.user)
         if form.is_valid():
             post = form.save(commit=False)
             post.author = request.user
             post.save()
-            for index, image in enumerate(form.cleaned_data["images"]):
-                PostImage.objects.create(post=post, image=image, order=index)
-            messages.success(request, "Your design is live in the gallery!")
+            form.save_images(post)
+            messages.success(request, "Your post is live in the gallery!")
             return redirect("post_detail", pk=post.pk)
     else:
-        form = PostForm()
+        form = PostForm(user=request.user)
 
-    return render(request, "posts/post_create.html", {"form": form})
+    return render(
+        request,
+        "posts/post_create.html",
+        {"form": form, "submit_label": "Publish post"},
+    )
+
+
+@login_required
+def post_edit(request, pk):
+    post = get_object_or_404(
+        Post.objects.select_related("project", "author", "author__profile").prefetch_related(
+            "images"
+        ),
+        pk=pk,
+    )
+    if not can_view_post(request.user, post):
+        raise Http404("Post not found.")
+    if post.author_id != request.user.id:
+        raise PermissionDenied("You can only edit your own posts.")
+
+    if request.method == "POST":
+        form = PostForm(request.POST, request.FILES, instance=post, user=request.user)
+        if form.is_valid():
+            post = form.save(commit=False)
+            post.save()
+            form.save_images(post)
+            messages.success(request, "Post updated.")
+            return redirect("post_detail", pk=post.pk)
+    else:
+        form = PostForm(instance=post, user=request.user)
+
+    return render(
+        request,
+        "posts/post_create.html",
+        {
+            "form": form,
+            "post": post,
+            "existing_images": list(post.images.all()),
+            "submit_label": "Save changes",
+            "is_edit": True,
+        },
+    )
+
+
+@login_required
+def post_delete(request, pk):
+    post = get_object_or_404(
+        Post.objects.select_related("project", "author"),
+        pk=pk,
+    )
+    if not can_view_post(request.user, post):
+        raise Http404("Post not found.")
+    if post.author_id != request.user.id:
+        raise PermissionDenied("You can only delete your own posts.")
+
+    if request.method == "POST":
+        title = post.title
+        username = post.author.username
+        delete_post_files(post)
+        post.delete()
+        messages.info(request, f'Post "{title}" was deleted.')
+        return redirect("profile", username=username)
+
+    return render(request, "posts/post_confirm_delete.html", {"post": post})
 
 
 @login_required
 @require_POST
 def post_like(request, pk):
-    post = get_object_or_404(Post, pk=pk)
+    post = get_object_or_404(visible_posts(request.user).select_related("project"), pk=pk)
     like, created = Like.objects.get_or_create(user=request.user, post=post)
     if created:
         messages.success(request, "You liked this design.")
@@ -105,7 +176,7 @@ def post_like(request, pk):
 @login_required
 @require_POST
 def comment_create(request, pk):
-    post = get_object_or_404(Post, pk=pk)
+    post = get_object_or_404(visible_posts(request.user).select_related("project"), pk=pk)
     form = CommentForm(request.POST)
     if form.is_valid():
         comment = form.save(commit=False)
@@ -121,7 +192,11 @@ def comment_create(request, pk):
 @login_required
 @require_POST
 def comment_delete(request, pk):
-    comment = get_object_or_404(Comment.objects.select_related("post"), pk=pk)
+    comment = get_object_or_404(
+        Comment.objects.select_related("post", "post__project"), pk=pk
+    )
+    if not can_view_post(request.user, comment.post):
+        raise Http404("Comment not found.")
     # Comment authors and the post's author can remove a comment.
     if request.user not in (comment.author, comment.post.author):
         raise PermissionDenied("You can only delete your own comments.")
@@ -131,8 +206,11 @@ def comment_delete(request, pk):
     return redirect(f"{reverse('post_detail', args=[post_pk])}#comments")
 
 
+@require_GET
 def post_download(request, pk):
-    post = get_object_or_404(Post, pk=pk)
+    post = get_object_or_404(
+        visible_posts(request.user).select_related("project"), pk=pk
+    )
     if not post.project_file:
         raise Http404("This post has no project file.")
 

@@ -9,6 +9,7 @@ from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from posts.access import visible_posts
 from posts.models import Post
 
 from .forms import ProfileForm, RegisterForm, StyledLoginForm
@@ -53,7 +54,8 @@ def profile(request, username):
         User.objects.select_related("profile"), username=username
     )
     posts = (
-        Post.objects.filter(author=profile_user)
+        visible_posts(request.user, Post.objects.filter(author=profile_user))
+        .select_related("project")
         .prefetch_related("images")
         .annotate(
             like_total=Count("likes", distinct=True),

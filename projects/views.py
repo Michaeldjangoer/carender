@@ -2,11 +2,12 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Count, Prefetch
+from django.db.models import Count, Max, Prefetch
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
 from posts.access import can_view_project, visible_projects
+from posts.forms import PostForm
 from posts.models import Post
 from posts.utils import delete_post_files
 
@@ -79,6 +80,43 @@ def project_create(request):
         request,
         "projects/project_form.html",
         {"form": form, "submit_label": "Create project"},
+    )
+
+
+@login_required
+def project_add_item(request, slug):
+    project = get_object_or_404(Project, slug=slug)
+    if project.owner_id != request.user.id:
+        raise PermissionDenied("You can only add items to your own projects.")
+
+    if request.method == "POST":
+        form = PostForm(
+            request.POST,
+            request.FILES,
+            user=request.user,
+            locked_project=project,
+        )
+        if form.is_valid():
+            post = form.save(commit=False)
+            post.author = request.user
+            post.project = project
+            highest = project.items.aggregate(Max("order_in_project"))["order_in_project__max"]
+            post.order_in_project = 0 if highest is None else highest + 1
+            post.save()
+            form.save_images(post)
+            messages.success(request, "Item added to the project.")
+            return redirect(project.get_absolute_url())
+    else:
+        form = PostForm(user=request.user, locked_project=project)
+
+    return render(
+        request,
+        "posts/post_create.html",
+        {
+            "form": form,
+            "project": project,
+            "submit_label": "Add to project",
+        },
     )
 
 

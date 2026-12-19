@@ -9,6 +9,7 @@ from django.urls import reverse
 from PIL import Image
 
 from accounts.models import Follow
+from projects.models import Project
 
 from .models import Comment, Like, Post, PostImage
 
@@ -535,3 +536,607 @@ class MarkdownFilterTests(TestCase):
 
     def test_empty_value_returns_empty_string(self):
         self.assertEqual(self.render(""), "")
+
+
+class PostKindCreateTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+        cls.maya_project = Project.objects.create(owner=cls.maya, title="Maya GT")
+        cls.reza_project = Project.objects.create(owner=cls.reza, title="Reza GT")
+
+    def post_create(self, data):
+        return self.client.post(reverse("post_create"), data)
+
+    def test_create_article_with_markdown_no_images(self):
+        self.client.force_login(self.maya)
+        body = (
+            "# Aero study\n\n"
+            "**Bold insight** and a [link](https://example.com).\n\n"
+            "<script>alert('xss')</script>\n\n"
+            "> Downforce matters.\n\n"
+            "- Front splitter\n- Rear diffuser"
+        )
+        response = self.post_create(
+            {
+                "kind": "article",
+                "title": "How I designed a Le Mans car",
+                "description": "Process notes",
+                "body": body,
+            }
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.kind, "article")
+        self.assertEqual(post.images.count(), 0)
+        self.assertEqual(post.video_url, "")
+        self.assertEqual(post.external_url, "")
+
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, "<h1>Aero study</h1>", html=False)
+        self.assertContains(detail, "<strong>Bold insight</strong>")
+        self.assertContains(detail, "<blockquote>")
+        self.assertContains(detail, "<li>Front splitter</li>")
+        self.assertContains(detail, "Article")
+        self.assertNotContains(detail, "<script>alert")
+        self.assertNotContains(detail, "alert(")
+        self.assertNotContains(detail, "Download Project File")
+
+    def test_article_requires_body(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {"kind": "article", "title": "Empty article", "body": "   "}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Please write the article content.")
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_readme_requires_body(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {"kind": "readme", "title": "Empty readme", "body": ""}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Please write the README content.")
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_readme_with_body_renders_markdown(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {
+                "kind": "readme",
+                "title": "Project README",
+                "body": "## Setup\n\nInstall **Blender** first.",
+            }
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, "<h2>Setup</h2>")
+        self.assertContains(detail, "README")
+
+    def test_video_requires_url(self):
+        self.client.force_login(self.maya)
+        response = self.post_create({"kind": "video", "title": "No link"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Please paste a link to the video.")
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_video_with_external_link(self):
+        self.client.force_login(self.maya)
+        url = "https://www.youtube.com/watch?v=abc123"
+        response = self.post_create(
+            {"kind": "video", "title": "Modeling timelapse", "video_url": url}
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.kind, "video")
+        self.assertEqual(post.video_url, url)
+        self.assertFalse(bool(post.images.all()))
+
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, "Watch video")
+        self.assertContains(detail, f'href="{url}"')
+        self.assertContains(detail, 'target="_blank"')
+        self.assertContains(detail, 'rel="noopener noreferrer"')
+        self.assertNotContains(detail, "data-carousel")
+
+    def test_video_rejects_non_http_urls(self):
+        self.client.force_login(self.maya)
+        for bad in ("ftp://example.com/video.mp4", "javascript:alert(1)"):
+            with self.subTest(url=bad):
+                response = self.post_create(
+                    {"kind": "video", "title": "Bad link", "video_url": bad}
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "valid URL")
+                self.assertEqual(Post.objects.count(), 0)
+
+    def test_file_with_uploaded_project_file(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {
+                "kind": "file",
+                "title": "Le Mans .blend",
+                "project_file": SimpleUploadedFile("lemans.blend", b"BLENDER-DATA"),
+            }
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.kind, "file")
+        self.assertTrue(post.project_file.name.endswith(".blend"))
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, "Download Project File")
+        self.assertNotContains(detail, "Open external file")
+
+    def test_file_with_external_url_only(self):
+        self.client.force_login(self.maya)
+        url = "https://3dsky.org/3dmodels/show/car"
+        response = self.post_create(
+            {
+                "kind": "file",
+                "title": "External model",
+                "external_url": url,
+            }
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.kind, "file")
+        self.assertEqual(post.external_url, url)
+        self.assertFalse(bool(post.project_file))
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, "Open external file")
+        self.assertContains(detail, f'href="{url}"')
+        self.assertContains(detail, 'rel="noopener noreferrer"')
+
+    def test_file_requires_file_or_external_link(self):
+        self.client.force_login(self.maya)
+        response = self.post_create({"kind": "file", "title": "Empty file"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Upload a project file or paste an external download link.")
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_file_rejects_non_http_external_url(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {
+                "kind": "file",
+                "title": "FTP file",
+                "external_url": "ftp://example.com/car.obj",
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "valid URL")
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_visual_kinds_require_at_least_one_image(self):
+        self.client.force_login(self.maya)
+        for kind in ("render3d", "render2d", "sketch"):
+            with self.subTest(kind=kind):
+                response = self.post_create({"kind": kind, "title": f"No image {kind}"})
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "Please choose at least one image.")
+                self.assertEqual(Post.objects.count(), 0)
+
+    def test_visual_kind_with_image_works(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {
+                "kind": "sketch",
+                "title": "Marker sketch",
+                "images": [make_image("sketch.png")],
+            }
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.kind, "sketch")
+        self.assertEqual(post.images.count(), 1)
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, "Sketch")
+        self.assertContains(detail, post.images.first().image.url)
+
+    def test_article_can_have_optional_cover_image(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {
+                "kind": "article",
+                "title": "Covered article",
+                "body": "Some **text**",
+                "images": [make_image("cover.png")],
+            }
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.images.count(), 1)
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, post.images.first().image.url)
+        self.assertContains(detail, "<strong>text</strong>")
+
+    def test_irrelevant_fields_are_cleared(self):
+        self.client.force_login(self.maya)
+        self.post_create(
+            {
+                "kind": "article",
+                "title": "Article only",
+                "body": "Content",
+                "video_url": "https://example.com/video",
+                "external_url": "https://example.com/file",
+            }
+        )
+        post = Post.objects.get()
+        self.assertEqual(post.kind, "article")
+        self.assertEqual(post.body, "Content")
+        self.assertEqual(post.video_url, "")
+        self.assertEqual(post.external_url, "")
+
+    def test_create_post_with_own_project_shows_project_badge(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {
+                "kind": "render3d",
+                "title": "Project item",
+                "project": self.maya_project.pk,
+                "images": [make_image()],
+            }
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.project, self.maya_project)
+
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, self.maya_project.title)
+        self.assertContains(detail, self.maya_project.get_absolute_url())
+
+        gallery = self.client.get(reverse("gallery"))
+        self.assertContains(gallery, self.maya_project.title)
+        self.assertContains(gallery, self.maya_project.get_absolute_url())
+
+    def test_cannot_attach_post_to_someone_elses_project(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {
+                "kind": "render3d",
+                "title": "Stolen project",
+                "project": self.reza_project.pk,
+                "images": [make_image()],
+            }
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_project_add_item_owner_only_and_order(self):
+        url = reverse("project_add_item", args=[self.maya_project.slug])
+        self.assertEqual(self.client.get(url).status_code, 302)
+
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(
+            self.client.post(url, {"kind": "article", "title": "Nope", "body": "x"}).status_code,
+            403,
+        )
+        self.assertEqual(Post.objects.count(), 0)
+
+        self.client.force_login(self.maya)
+        page = self.client.get(url)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, f"Add content to {self.maya_project.title}")
+        self.assertNotContains(page, 'name="project"')
+        self.assertContains(page, "Add to project")
+
+        response = self.client.post(
+            url,
+            {
+                "kind": "sketch",
+                "title": "First item",
+                "images": [make_image()],
+            },
+        )
+        self.assertRedirects(response, self.maya_project.get_absolute_url())
+        first = Post.objects.get(title="First item")
+        self.assertEqual(first.project, self.maya_project)
+        self.assertEqual(first.author, self.maya)
+        self.assertEqual(first.order_in_project, 0)
+
+        response = self.client.post(
+            url,
+            {"kind": "article", "title": "Second item", "body": "Read me"},
+        )
+        self.assertRedirects(response, self.maya_project.get_absolute_url())
+        second = Post.objects.get(title="Second item")
+        self.assertEqual(second.project, self.maya_project)
+        self.assertEqual(second.order_in_project, 1)
+
+        detail = self.client.get(self.maya_project.get_absolute_url())
+        content = detail.content.decode()
+        self.assertLess(content.index("First item"), content.index("Second item"))
+
+    def test_private_project_add_item_requires_owner(self):
+        private = Project.objects.create(
+            owner=self.maya, title="Private Work", visibility="private"
+        )
+        url = reverse("project_add_item", args=[private.slug])
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(
+            self.client.post(url, {"kind": "article", "title": "X", "body": "x"}).status_code,
+            403,
+        )
+
+
+class PostEditDeleteTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+        cls.maya_project = Project.objects.create(owner=cls.maya, title="Maya Project")
+        cls.reza_project = Project.objects.create(owner=cls.reza, title="Reza Project")
+        cls.post = Post.objects.create(
+            author=cls.maya,
+            title="Original title",
+            description="Original description",
+        )
+        cls.image = PostImage.objects.create(post=cls.post, image=make_image("first.png"), order=0)
+        cls.post.project_file = SimpleUploadedFile("car.blend", b"BLEND")
+        cls.post.save()
+        cls.private_project = Project.objects.create(
+            owner=cls.maya, title="Private Work", visibility="private"
+        )
+        cls.private_post = Post.objects.create(
+            author=cls.maya, project=cls.private_project, title="Private item"
+        )
+
+    def test_edit_requires_login(self):
+        url = reverse("post_edit", args=[self.post.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])
+
+    def test_edit_owner_only(self):
+        url = reverse("post_edit", args=[self.post.pk])
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        response = self.client.post(
+            url,
+            {"kind": "render3d", "title": "Hacked", "description": ""},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.title, "Original title")
+
+    def test_edit_private_post_non_owner_is_404(self):
+        url = reverse("post_edit", args=[self.private_post.pk])
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(
+            self.client.post(url, {"kind": "article", "title": "Hack", "body": "x"}).status_code,
+            404,
+        )
+
+    def test_edit_page_renders_existing_images(self):
+        self.client.force_login(self.maya)
+        response = self.client.get(reverse("post_edit", args=[self.post.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Edit post")
+        self.assertContains(response, "Save changes")
+        self.assertContains(response, self.image.image.url)
+        self.assertContains(response, "existing-images")
+
+    def test_owner_can_edit_and_add_images(self):
+        self.client.force_login(self.maya)
+        response = self.client.post(
+            reverse("post_edit", args=[self.post.pk]),
+            {
+                "kind": "render2d",
+                "title": "Updated title",
+                "description": "Updated description",
+                "project": self.maya_project.pk,
+                "images": [make_image("second.png")],
+            },
+        )
+        self.assertRedirects(response, reverse("post_detail", args=[self.post.pk]))
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.title, "Updated title")
+        self.assertEqual(self.post.kind, "render2d")
+        self.assertEqual(self.post.project, self.maya_project)
+        self.assertEqual(self.post.images.count(), 2)
+        self.assertEqual(list(self.post.images.values_list("order", flat=True)), [0, 1])
+        detail = self.client.get(reverse("post_detail", args=[self.post.pk]))
+        self.assertContains(detail, "Updated title")
+        self.assertContains(detail, "1 / 2")
+
+    def test_edit_visual_keeps_existing_images_without_new_upload(self):
+        self.client.force_login(self.maya)
+        response = self.client.post(
+            reverse("post_edit", args=[self.post.pk]),
+            {"kind": "sketch", "title": "Renamed sketch", "description": ""},
+        )
+        self.assertRedirects(response, reverse("post_detail", args=[self.post.pk]))
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.kind, "sketch")
+        self.assertEqual(self.post.title, "Renamed sketch")
+        self.assertEqual(self.post.images.count(), 1)
+
+    def test_edit_kind_to_article_requires_body(self):
+        self.client.force_login(self.maya)
+        url = reverse("post_edit", args=[self.post.pk])
+        response = self.client.post(url, {"kind": "article", "title": "A", "body": ""})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Please write the article content.")
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.kind, "render3d")
+
+        response = self.client.post(
+            url, {"kind": "article", "title": "A", "body": "## Notes\n\n**Done**"}
+        )
+        self.assertRedirects(response, reverse("post_detail", args=[self.post.pk]))
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.kind, "article")
+        self.assertEqual(self.post.body, "## Notes\n\n**Done**")
+        detail = self.client.get(reverse("post_detail", args=[self.post.pk]))
+        self.assertContains(detail, "<h2>Notes</h2>")
+        self.assertContains(detail, "<strong>Done</strong>")
+
+    def test_edit_cannot_move_post_to_other_users_project(self):
+        self.client.force_login(self.maya)
+        url = reverse("post_edit", args=[self.post.pk])
+        response = self.client.post(
+            url,
+            {
+                "kind": "render3d",
+                "title": "Moved",
+                "project": self.reza_project.pk,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.post.refresh_from_db()
+        self.assertEqual(self.post.title, "Original title")
+        self.assertIsNone(self.post.project)
+
+    def test_detail_shows_owner_controls_only_to_owner(self):
+        url = reverse("post_detail", args=[self.post.pk])
+        anon = self.client.get(url)
+        self.assertNotContains(anon, reverse("post_edit", args=[self.post.pk]))
+        self.assertNotContains(anon, reverse("post_delete", args=[self.post.pk]))
+
+        self.client.force_login(self.reza)
+        other = self.client.get(url)
+        self.assertNotContains(other, reverse("post_edit", args=[self.post.pk]))
+        self.assertNotContains(other, reverse("post_delete", args=[self.post.pk]))
+
+        self.client.force_login(self.maya)
+        owner = self.client.get(url)
+        self.assertContains(owner, reverse("post_edit", args=[self.post.pk]))
+        self.assertContains(owner, reverse("post_delete", args=[self.post.pk]))
+
+    def test_delete_requires_login(self):
+        url = reverse("post_delete", args=[self.post.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("login"), response["Location"])
+
+    def test_delete_owner_only(self):
+        url = reverse("post_delete", args=[self.post.pk])
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.assertTrue(Post.objects.filter(pk=self.post.pk).exists())
+
+    def test_delete_private_post_non_owner_is_404(self):
+        self.client.force_login(self.reza)
+        response = self.client.post(reverse("post_delete", args=[self.private_post.pk]))
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(Post.objects.filter(pk=self.private_post.pk).exists())
+
+    def test_delete_removes_files_likes_and_comments(self):
+        # Use a dedicated post so deleting files does not affect shared
+        # class-level fixtures used by other tests (DB rolls back, media
+        # files on disk do not).
+        post = Post.objects.create(author=self.maya, title="Delete me")
+        image = PostImage.objects.create(post=post, image=make_image("delete.png"), order=0)
+        post.project_file = SimpleUploadedFile("delete.blend", b"DELETE-DATA")
+        post.save()
+        Like.objects.create(user=self.reza, post=post)
+        Comment.objects.create(post=post, author=self.reza, body="Nice")
+        image_name = image.image.name
+        file_name = post.project_file.name
+        storage = image.image.storage
+
+        self.client.force_login(self.maya)
+        url = reverse("post_delete", args=[post.pk])
+        confirm = self.client.get(url)
+        self.assertContains(confirm, "Yes, delete post")
+        self.assertContains(confirm, "Delete me")
+
+        response = self.client.post(url)
+        self.assertRedirects(response, reverse("profile", args=["maya"]))
+        self.assertFalse(Post.objects.filter(pk=post.pk).exists())
+        self.assertEqual(Like.objects.filter(post_id=post.pk).count(), 0)
+        self.assertEqual(Comment.objects.filter(post_id=post.pk).count(), 0)
+        self.assertFalse(storage.exists(image_name))
+        self.assertFalse(storage.exists(file_name))
+
+
+class PrivateProjectVisibilityTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+        cls.public_project = Project.objects.create(
+            owner=cls.maya, title="Public Project", visibility="public"
+        )
+        cls.private_project = Project.objects.create(
+            owner=cls.maya, title="Private Project", visibility="private"
+        )
+        cls.public_post = Post.objects.create(
+            author=cls.maya, project=cls.public_project, title="Public project item"
+        )
+        cls.private_post = Post.objects.create(
+            author=cls.maya, project=cls.private_project, title="Secret project item"
+        )
+        cls.private_post.project_file = SimpleUploadedFile("secret.blend", b"SECRET")
+        cls.private_post.save()
+        cls.standalone = Post.objects.create(author=cls.maya, title="Standalone design")
+        Follow.objects.create(follower=cls.reza, following=cls.maya)
+
+    def test_private_item_hidden_from_gallery_for_others(self):
+        for user in (None, self.reza):
+            if user:
+                self.client.force_login(user)
+            else:
+                self.client.logout()
+            with self.subTest(user=user):
+                response = self.client.get(reverse("gallery"))
+                self.assertContains(response, "Public project item")
+                self.assertContains(response, "Standalone design")
+                self.assertNotContains(response, "Secret project item")
+
+    def test_owner_sees_own_private_item_in_gallery(self):
+        self.client.force_login(self.maya)
+        response = self.client.get(reverse("gallery"))
+        self.assertContains(response, "Secret project item")
+        self.assertContains(response, "Private Project")
+
+    def test_private_item_hidden_from_following_feed_for_others(self):
+        self.client.force_login(self.reza)
+        response = self.client.get(reverse("gallery") + "?feed=following")
+        self.assertContains(response, "Public project item")
+        self.assertNotContains(response, "Secret project item")
+
+    def test_private_item_hidden_from_other_profiles_only(self):
+        other = self.client.get(reverse("profile", args=["maya"]))
+        self.assertContains(other, "Public project item")
+        self.assertNotContains(other, "Secret project item")
+
+        self.client.force_login(self.maya)
+        owner = self.client.get(reverse("profile", args=["maya"]))
+        self.assertContains(owner, "Secret project item")
+
+    def test_private_item_detail_hidden_from_others(self):
+        url = reverse("post_detail", args=[self.private_post.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.maya)
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_private_item_download_hidden_from_others(self):
+        url = reverse("post_download", args=[self.private_post.pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.maya)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"SECRET")
+
+    def test_private_item_like_and_comment_hidden_from_others(self):
+        self.client.force_login(self.reza)
+        like_response = self.client.post(reverse("post_like", args=[self.private_post.pk]))
+        self.assertEqual(like_response.status_code, 404)
+        comment_response = self.client.post(
+            reverse("comment_create", args=[self.private_post.pk]), {"body": "Sneaky"}
+        )
+        self.assertEqual(comment_response.status_code, 404)
+        self.assertEqual(Like.objects.count(), 0)
+        self.assertEqual(Comment.objects.count(), 0)

@@ -26,6 +26,16 @@
   {% endwith %}
 
   <div class="post-card-body">
+    <div class="post-card-badges">
+      <span class="kind-badge">{{ post.get_kind_display }}</span>
+      {% if post.project %}
+        <a class="kind-badge badge-project" href="{{ post.project.get_absolute_url }}"
+           title="Project: {{ post.project.title }}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+          {{ post.project.title|truncatechars:26 }}
+        </a>
+      {% endif %}
+    </div>
     <h3 class="post-card-title">{{ post.title }}</h3>
     <div class="post-card-meta">
       <a class="post-card-author" href="{% url 'profile' username=post.author.username %}">

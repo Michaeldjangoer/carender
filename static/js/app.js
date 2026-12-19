@@ -156,6 +156,28 @@
   }
 
   /* ------------------------------------------------------------------
+     Create/edit post page: show only the fields that belong to the
+     selected content type. Without JS every field stays visible and
+     server-side validation still applies.
+     ------------------------------------------------------------------ */
+  function initKindFields() {
+    var select = document.getElementById("id_kind");
+    if (!select) return;
+    var sections = document.querySelectorAll("[data-content-for]");
+
+    function update() {
+      var kind = select.value || "render3d";
+      Array.prototype.forEach.call(sections, function (section) {
+        var kinds = (section.getAttribute("data-content-for") || "").split(/\s+/);
+        section.hidden = kinds.indexOf(kind) === -1;
+      });
+    }
+
+    select.addEventListener("change", update);
+    update();
+  }
+
+  /* ------------------------------------------------------------------
      Messages quietly fade out after a while (click still dismisses by
      the next request; this just keeps the page tidy).
      ------------------------------------------------------------------ */
@@ -188,5 +210,6 @@
       document.getElementById("avatar-preview")
     );
     initMessages();
+    initKindFields();
   });
 })();

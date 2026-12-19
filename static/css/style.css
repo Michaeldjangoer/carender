@@ -1733,3 +1733,212 @@ textarea.field-input {
   border: 1px solid rgba(255, 255, 255, 0.11);
   font-size: 0.92rem;
 }
+
+/* --------------------------------------------------------------------------
+   Phase 1.5: content kinds, Markdown articles and post editing
+   -------------------------------------------------------------------------- */
+
+.badge-project {
+  color: #e4e9ff;
+  text-decoration: none;
+  background: rgba(124, 108, 255, 0.2);
+  border-color: rgba(160, 148, 255, 0.42);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge-project:hover {
+  background: rgba(124, 108, 255, 0.34);
+  color: #fff;
+}
+
+.post-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.owner-actions {
+  margin-top: 14px;
+}
+
+.kind-section[hidden] {
+  display: none !important;
+}
+
+.existing-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.existing-images img {
+  width: 72px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.kind-hero {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: clamp(28px, 5vw, 54px) 18px;
+}
+
+.kind-hero-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  color: #dfe5ff;
+  background: rgba(124, 108, 255, 0.18);
+  border: 1px solid rgba(160, 148, 255, 0.35);
+}
+
+.kind-hero-icon svg {
+  width: 34px;
+  height: 34px;
+}
+
+.kind-hero h2 {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.4vw, 1.7rem);
+}
+
+.kind-hero p {
+  margin: 0 0 6px;
+  max-width: 460px;
+}
+
+.prose-panel {
+  margin-top: clamp(16px, 2.2vw, 26px);
+}
+
+.prose {
+  color: rgba(243, 246, 255, 0.92);
+  font-size: 1rem;
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  color: var(--text);
+  line-height: 1.25;
+  margin: 1.35em 0 0.55em;
+}
+
+.prose h1 { font-size: 1.65rem; }
+.prose h2 { font-size: 1.36rem; }
+.prose h3 { font-size: 1.15rem; }
+.prose h4 { font-size: 1rem; }
+
+.prose p {
+  margin: 0 0 0.95em;
+}
+
+.prose ul,
+.prose ol {
+  margin: 0 0 0.95em;
+  padding-left: 1.4em;
+}
+
+.prose li {
+  margin: 0.28em 0;
+}
+
+.prose a {
+  color: #b7c4ff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.prose a:hover {
+  color: #fff;
+}
+
+.prose blockquote {
+  margin: 0 0 1em;
+  padding: 8px 16px;
+  border-left: 3px solid rgba(160, 148, 255, 0.7);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 0 10px 10px 0;
+  color: var(--muted);
+}
+
+.prose code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  padding: 0.12em 0.36em;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.prose pre {
+  margin: 0 0 1em;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(6, 10, 30, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow-x: auto;
+}
+
+.prose pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.86rem;
+}
+
+.prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+}
+
+.prose table {
+  width: 100%;
+  margin: 0 0 1em;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.prose th,
+.prose td {
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  text-align: left;
+}
+
+.prose th {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.prose hr {
+  border: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 1.4em 0;
+}

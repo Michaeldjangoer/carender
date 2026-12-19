@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ post.title }} — CDSM{% endblock %}
+
+{% block content %}
+  <div class="auth-wrap" style="align-items: start; padding-top: 8px;">
+    <section class="auth-card glass">
+      <div class="auth-head">
+        <h1>Delete this post?</h1>
+        <p>
+          <strong>{{ post.title }}</strong> will be permanently deleted, along with its images,
+          project file, likes and comments.
+        </p>
+      </div>
+
+      <div class="badge-row" style="margin-bottom: 18px;">
+        <span class="kind-badge">{{ post.get_kind_display }}</span>
+        {% if post.project %}
+          <a class="kind-badge badge-project" href="{{ post.project.get_absolute_url }}">Project: {{ post.project.title }}</a>
+        {% endif %}
+      </div>
+
+      <form method="post">
+        {% csrf_token %}
+        <div class="form-actions">
+          <button type="submit" class="btn btn-danger btn-block">Yes, delete post</button>
+          <a class="btn btn-glass btn-block" href="{% url 'post_detail' pk=post.pk %}">Cancel</a>
+        </div>
+      </form>
+    </section>
+  </div>
+{% endblock %}

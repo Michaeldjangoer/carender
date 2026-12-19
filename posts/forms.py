@@ -1,8 +1,13 @@
+from urllib.parse import urlsplit
+
 from PIL import Image, UnidentifiedImageError
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Max
 
-from .models import Comment, Post
+from projects.models import Project
+
+from .models import Comment, Post, PostImage
 from .validators import (
     PROJECT_FILE_EXTENSIONS,
     validate_image_extension,
@@ -46,15 +51,62 @@ class MultipleImageField(forms.FileField):
 
 
 class PostForm(forms.ModelForm):
+    kind = forms.ChoiceField(
+        choices=Post.Kind.choices,
+        required=False,
+        initial=Post.Kind.RENDER_3D,
+        label="Content type",
+        widget=forms.Select(attrs={"class": INPUT_CLASS, "id": "id_kind"}),
+    )
+    project = forms.ModelChoiceField(
+        queryset=Project.objects.none(),
+        required=False,
+        label="Project",
+        empty_label="No project (standalone post)",
+        widget=forms.Select(attrs={"class": INPUT_CLASS}),
+    )
     images = MultipleImageField(
-        required=True,
+        required=False,
         label="Design images",
         help_text="Pick one or several renders, sketches or screenshots (JPG, PNG, WebP, GIF).",
     )
 
     class Meta:
         model = Post
-        fields = ("title", "description", "project_file")
+        fields = (
+            "kind",
+            "title",
+            "description",
+            "project",
+            "body",
+            "video_url",
+            "external_url",
+            "project_file",
+        )
+        field_order = [
+            "kind",
+            "title",
+            "description",
+            "project",
+            "body",
+            "video_url",
+            "external_url",
+            "images",
+            "project_file",
+        ]
+        labels = {
+            "description": "Short description",
+            "body": "Article / README content (Markdown)",
+            "video_url": "Video link",
+            "external_url": "External file link",
+            "project_file": "Project file (optional)",
+        }
+        help_texts = {
+            "body": "Markdown is supported: headings, lists, links, code blocks and tables. HTML is sanitized.",
+            "video_url": "External video link only (YouTube, Vimeo, etc.). Must start with http:// or https://.",
+            "external_url": "Link to an external 3D file or download, e.g. 3DSky. Must start with http:// or https://.",
+            "project_file": ".blend, .fbx, .obj, .glb, .zip and more — up to 200 MB.",
+        }
         widgets = {
             "title": forms.TextInput(
                 attrs={
@@ -66,8 +118,29 @@ class PostForm(forms.ModelForm):
             "description": forms.Textarea(
                 attrs={
                     "class": INPUT_CLASS,
-                    "rows": 5,
-                    "placeholder": "Tell the story behind the design, tools used, inspiration…",
+                    "rows": 4,
+                    "placeholder": "Tell the story behind the work, tools used, inspiration…",
+                }
+            ),
+            "body": forms.Textarea(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "rows": 12,
+                    "placeholder": "# Overview\n\nWrite your article or README in Markdown…",
+                }
+            ),
+            "video_url": forms.URLInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "placeholder": "https://www.youtube.com/watch?v=…",
+                    "inputmode": "url",
+                }
+            ),
+            "external_url": forms.URLInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "placeholder": "https://example.com/model",
+                    "inputmode": "url",
                 }
             ),
             "project_file": forms.ClearableFileInput(
@@ -79,10 +152,34 @@ class PostForm(forms.ModelForm):
             ),
         }
 
+    def __init__(self, *args, user=None, locked_project=None, **kwargs):
+        self.locked_project = locked_project
+        super().__init__(*args, **kwargs)
+        if user is not None and "project" in self.fields:
+            self.fields["project"].queryset = Project.objects.filter(
+                owner=user
+            ).order_by("-created_at")
+        if locked_project is not None:
+            self.fields.pop("project", None)
+
+    def clean_video_url(self):
+        return self._clean_http_url(self.cleaned_data.get("video_url", ""))
+
+    def clean_external_url(self):
+        return self._clean_http_url(self.cleaned_data.get("external_url", ""))
+
+    @staticmethod
+    def _clean_http_url(value):
+        value = (value or "").strip()
+        if not value:
+            return ""
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            raise ValidationError("Enter a valid URL starting with http:// or https://.")
+        return value
+
     def clean_images(self):
         files = self.cleaned_data.get("images") or []
-        if not files:
-            raise ValidationError("Please choose at least one image.")
         if len(files) > MAX_IMAGES_PER_POST:
             raise ValidationError(f"Please upload at most {MAX_IMAGES_PER_POST} images at once.")
 
@@ -105,6 +202,64 @@ class PostForm(forms.ModelForm):
         if errors:
             raise ValidationError(errors)
         return files
+
+    def clean(self):
+        cleaned = super().clean()
+        if "kind" in self.errors:
+            return cleaned
+
+        # Default to a 3D render when kind is omitted (e.g. older clients).
+        kind = cleaned.get("kind") or Post.Kind.RENDER_3D
+        cleaned["kind"] = kind
+
+        images = cleaned.get("images") or []
+        existing_images = self.instance.images.count() if self.instance.pk else 0
+        body = (cleaned.get("body") or "").strip()
+        video_url = cleaned.get("video_url") or ""
+        external_url = cleaned.get("external_url") or ""
+        project_file = cleaned.get("project_file")
+
+        if kind in Post.VISUAL_KINDS:
+            if existing_images + len(images) < 1:
+                self.add_error("images", "Please choose at least one image.")
+        elif kind in Post.BODY_KINDS:
+            if not body:
+                message = (
+                    "Please write the README content."
+                    if kind == Post.Kind.README
+                    else "Please write the article content."
+                )
+                self.add_error("body", message)
+        elif kind == Post.Kind.VIDEO:
+            if not video_url:
+                self.add_error("video_url", "Please paste a link to the video.")
+        elif kind == Post.Kind.FILE:
+            if not project_file and not external_url:
+                self.add_error(
+                    "external_url",
+                    "Upload a project file or paste an external download link.",
+                )
+
+        # Fields that do not belong to the chosen kind are stored empty.
+        if kind not in Post.BODY_KINDS:
+            cleaned["body"] = ""
+        if kind != Post.Kind.VIDEO:
+            cleaned["video_url"] = ""
+        if kind != Post.Kind.FILE:
+            cleaned["external_url"] = ""
+        return cleaned
+
+    def save_images(self, post):
+        """Attach newly uploaded images to the post, continuing the order."""
+        files = self.cleaned_data.get("images") or []
+        if not files:
+            return []
+        current_max = post.images.aggregate(Max("order"))["order__max"]
+        start = 0 if current_max is None else current_max + 1
+        created = []
+        for index, image in enumerate(files, start=start):
+            created.append(PostImage.objects.create(post=post, image=image, order=index))
+        return created
 
 
 class CommentForm(forms.ModelForm):
