@@ -476,3 +476,62 @@ class FeedTests(TestCase):
         response = self.client.get(reverse("gallery") + "?feed=following")
         self.assertNotContains(response, "Reza rally")
         self.assertContains(response, "Your following feed is quiet")
+
+
+class MarkdownFilterTests(TestCase):
+    def render(self, text):
+        from django.template import Context, Template
+
+        template = Template("{% load cdsm_markdown %}{{ value|markdown }}")
+        return template.render(Context({"value": text}))
+
+    def test_headings_bold_and_lists(self):
+        output = self.render("## Tools\n\n**Blender** and *Cycles*\n\n- modeling\n- shading")
+        self.assertIn("<h2>Tools</h2>", output)
+        self.assertIn("<strong>Blender</strong>", output)
+        self.assertIn("<em>Cycles</em>", output)
+        self.assertIn("<ul>", output)
+        self.assertIn("<li>modeling</li>", output)
+
+    def test_fenced_code_and_table(self):
+        output = self.render(
+            "```python\nprint('hi')\n```\n\n| Tool | Use |\n| --- | --- |\n| Blender | Render |"
+        )
+        self.assertIn("<pre><code", output)
+        self.assertIn("print(", output)
+        self.assertIn("<table>", output)
+        self.assertIn("<th>Tool</th>", output)
+        self.assertIn("<td>Render</td>", output)
+
+    def test_script_tags_and_content_are_removed(self):
+        output = self.render(
+            "Safe text\n\n<script>alert('xss')</script>\n\n<style>body{display:none}</style>"
+        )
+        self.assertIn("Safe text", output)
+        self.assertNotIn("<script", output)
+        self.assertNotIn("alert(", output)
+        self.assertNotIn("<style", output)
+        self.assertNotIn("display:none", output)
+
+    def test_event_handlers_and_unknown_tags_are_stripped(self):
+        output = self.render(
+            '<img src="https://example.com/a.png" onerror="alert(1)">\n\n'
+            '<div onclick="evil()">Hi</div>'
+        )
+        self.assertNotIn("onerror", output)
+        self.assertNotIn("onclick", output)
+        self.assertNotIn("<div", output)
+        self.assertIn("Hi", output)
+
+    def test_javascript_and_data_urls_are_stripped(self):
+        output = self.render("[click](javascript:alert(1))\n\n![x](data:image/png;base64,AAAA)")
+        self.assertNotIn("javascript:", output)
+        self.assertNotIn("data:image", output)
+
+    def test_http_links_get_safe_rel(self):
+        output = self.render("[Portfolio](https://example.com/work)")
+        self.assertIn('href="https://example.com/work"', output)
+        self.assertIn('rel="noopener noreferrer"', output)
+
+    def test_empty_value_returns_empty_string(self):
+        self.assertEqual(self.render(""), "")
