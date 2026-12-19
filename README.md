@@ -3,7 +3,8 @@
 A social gallery for **car designers, concept artists and 3D modelers**.
 Share 3D/2D renders, sketches, external videos, Markdown articles and READMEs, and
 downloadable 3D files — collect them into projects, browse other designers' work, like it,
-comment on it, and follow the designers you like.
+comment on it, and follow the designers you like. Phase 3 adds a small marketplace for selling 3D
+files, written articles and simple video courses.
 
 Built with **Django 5.2**, **SQLite** (swappable to PostgreSQL), **HTML + CSS + vanilla JavaScript**,
 and a **Liquid Glass** (glassmorphism) interface written in pure CSS — no frameworks, no CDNs,
@@ -114,6 +115,30 @@ unstable connections.
   pauses off-screen/in hidden tabs and respects `prefers-reduced-motion` (button appears, static
   car, no auto-spin). With JavaScript disabled or an old browser it simply stays hidden.
 
+### Marketplace (Phase 3)
+
+- **Sell existing content or create a course** — owners can turn an eligible 3D-file post or
+  article into a paid listing from the post page (**Sell this post**), or create a standalone
+  video course from the seller dashboard. Private-project posts cannot be listed.
+- **Marketplace browsing** — `/marketplace/` lists active products with covers, seller names,
+  prices and a clear **View & buy** action. Inactive listings are hidden from the public list.
+- **Mock checkout** — **Buy** creates a `pending` order and opens a checkout page. The mock
+  gateway marks it `paid` and stores a payment reference; buyers can also cancel a pending order.
+  No real money is charged. The payment adapter is isolated behind
+  `marketplace.payments.PaymentAdapter`, so a real gateway can replace the mock later.
+- **Order snapshots** — each order stores `amount`, `currency`, `commission_rate` and
+  `platform_fee` at creation time. Changing the commission percentage later never rewrites old
+  orders. The default commission is **1%** and is configurable.
+- **Buyer access** — after a paid order, article bodies, project-file downloads and the lazy 3D
+  model viewer unlock; course lesson links are visible only to buyers and the seller. Direct
+  `/post/<id>/download/` and `/post/<id>/model/` requests also enforce the entitlement.
+- **Seller dashboard** — `/marketplace/seller/` lists the seller's products with sales count,
+  gross sales, platform fees, net earnings, active/inactive state, recent sales, and manage links.
+- **Storage-ready media** — course covers use Django's default media storage alias. The backend
+  and options are environment-configurable (`DJANGO_MEDIA_STORAGE_BACKEND`,
+  `DJANGO_MEDIA_STORAGE_OPTIONS`, `DJANGO_MEDIA_URL`), so Phase 4 can move media to object storage
+  without changing upload code.
+
 ### Performance choices for slow connections
 
 - No external requests at all — no CDN, no Google Fonts, no analytics. Classic pages load one CSS
@@ -168,11 +193,22 @@ cdsm/
 │   ├── views.py              # Gallery search/filter, detail, create/edit/delete, like, comment
 │   ├── urls.py
 │   └── tests.py
+├── marketplace/              # Phase 3: paid products, courses, mock checkout, seller dashboard
+│   ├── models.py             # Product, ProductVideo, Order (fee/commission snapshots)
+│   ├── payments.py           # PaymentAdapter boundary + MockPaymentAdapter
+│   ├── services.py           # Order creation, fee calculation, payment/cancel business logic
+│   ├── access.py             # Purchase lookups and post-content entitlement helpers
+│   ├── forms.py              # Post listing + video course forms/validation
+│   ├── views.py              # Listings, product detail, checkout, seller dashboard, manage
+│   ├── urls.py
+│   ├── migrations/
+│   └── tests.py
 ├── templates/
 │   ├── base.html             # Navigation bar, messages, footer, scripts block
 │   ├── partials/             # field.html, avatar.html, pagination.html, three_importmap.html
 │   ├── posts/                # gallery, gallery_3d, post_detail, post_create, post_confirm_delete, _post_card
 │   ├── projects/             # project_list, project_detail, project_form, confirm delete, card
+│   ├── marketplace/          # product_list, product_detail, checkout, seller_dashboard, forms
 │   └── accounts/             # login, register, profile, profile_edit, profile_projects,
 │                             # profile_articles, profile_videos, profile_files, profile_resume
 ├── static/
@@ -203,6 +239,9 @@ cdsm/
 | `posts.PostImage` | Images belonging to a post, ordered (`order`), stored in `media/posts/images/YYYY/MM/`. |
 | `posts.Like` | Unique `(user, post)` pair. Like count is computed, never stored twice. |
 | `posts.Comment` | `post`, `author`, `body` (max 1000 chars), timestamps; ordered oldest first. |
+| `marketplace.Product` | `seller`, `kind` (`file`/`article`/`course`), optional one-to-one `post`, course `title`/`description`/`cover_image`, `price`, `currency`, `is_active`, timestamps. |
+| `marketplace.ProductVideo` | Ordered lesson link (`url`, optional `title`, `order`) belonging to a course. |
+| `marketplace.Order` | Buyer/seller and product snapshots, `amount`, `currency`, stored `platform_fee` and `commission_rate`, `payment_status` (`pending`/`paid`/`cancelled`), `payment_reference`, `payment_provider`, `paid_at`, timestamps. |
 
 Avatars are stored under `media/avatars/YYYY/MM/` and resumes under `media/resumes/YYYY/MM/` with
 collision-free random names. Original extensions are validated against narrow allowlists (and
@@ -289,6 +328,16 @@ Then visit <http://127.0.0.1:8000/admin/>.
 | `/login/` | Log in | Public |
 | `/register/` | Register | Public |
 | `/logout/` | Log out (POST) | Logged in |
+| `/marketplace/` | Marketplace listings (active products) | Public |
+| `/marketplace/p/<uuid>/` | Product detail, preview, buy button and purchased content | Public; inactive listing owner/buyer only |
+| `/marketplace/p/<uuid>/buy/` | Create or reuse a pending order (POST) | Logged in |
+| `/marketplace/orders/<uuid>/checkout/` | Mock checkout page | Buyer only |
+| `/marketplace/orders/<uuid>/pay/` | Complete mock payment (POST) | Buyer only |
+| `/marketplace/orders/<uuid>/cancel/` | Cancel a pending order (POST) | Buyer only |
+| `/marketplace/seller/` | Seller dashboard: listings, sales, fees and earnings | Logged in |
+| `/marketplace/sell/post/<id>/` | List own eligible 3D file or article | Owner only |
+| `/marketplace/sell/course/new/` | Create a video course | Logged in |
+| `/marketplace/manage/<uuid>/` | Edit own listing or course lessons | Owner only |
 | `/admin/` | Django admin | Staff |
 
 ---
@@ -299,7 +348,7 @@ Then visit <http://127.0.0.1:8000/admin/>.
 python manage.py test
 ```
 
-Test count: **173 tests** cover registration, login/logout and safe `next` redirects; gallery
+Test count: **202 tests** cover registration, login/logout and safe `next` redirects; gallery
 listing, empty states, search, content-kind filters, combined filters, query escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
 (toggle, anonymous redirect, method restriction); project-file download headers; upload validation
@@ -319,8 +368,13 @@ non-models/missing/private-project models, owner-only private model access, `/ga
 cylindrical/spherical mode switching, classic redirect, invalid-mode fallback, image-only cards,
 server-rendered classic fallback, private-project visibility, mode-preserving pagination, empty
 state, landing-hero car background markup only on `/`, and self-hosted Three.js asset presence with
-no external CDN references in our templates/scripts. Tests use a temporary media directory and
-never touch your real `media/` folder.
+no external CDN references in our templates/scripts. Phase 3 adds 29 marketplace tests: listing
+creation for files/articles and courses, private/unsellable post rejection, lesson URL validation,
+pending order creation, 1% fee snapshots and commission-change history, mock payment, duplicate
+purchase prevention, seller self-purchase rejection, cancellation, payment adapter failure,
+buyer/owner access to article bodies, file downloads and 3D models, hidden course lessons,
+inactive-listing access, seller dashboard stats and owner-only listing management. Tests use a
+temporary media directory and never touch your real `media/` folder.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once
@@ -340,6 +394,12 @@ All settings have safe local defaults; nothing needs to be configured for develo
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | _(empty)_ | Comma-separated origins, e.g. `https://cdsm.onrender.com`. |
 | `DATABASE_URL` | local `db.sqlite3` | Any URL supported by `dj-database-url`, e.g. `postgres://user:pass@host:5432/dbname`. |
 | `DJANGO_MEDIA_ROOT` | `./media` | Where uploaded images, project files and resumes are stored. |
+| `DJANGO_MEDIA_URL` | `media/` | Public base URL for uploaded media. |
+| `DJANGO_MEDIA_STORAGE_BACKEND` | `django.core.files.storage.FileSystemStorage` | Storage backend for all media; point at an object-storage backend in Phase 4. |
+| `DJANGO_MEDIA_STORAGE_OPTIONS` | `{}` | JSON options passed to the media storage backend. |
+| `MARKETPLACE_COMMISSION_RATE` | `0.01` | Decimal fraction kept by the platform (0.01 = 1%). Orders snapshot the rate and fee. |
+| `MARKETPLACE_DEFAULT_CURRENCY` | `USD` | Initial currency for listing forms (`USD` or `TOMAN`). |
+| `MARKETPLACE_PAYMENT_ADAPTER` | `marketplace.payments.MockPaymentAdapter` | Dotted path to a `PaymentAdapter` implementation. |
 
 Upload limits live in `cdsm/settings.py`:
 `MAX_PROJECT_FILE_SIZE` (200 MB), `MAX_IMAGE_SIZE` (15 MB per image, max 10 per upload),
@@ -412,7 +472,7 @@ enable secure cookies, SSL redirect (configurable via `DJANGO_SECURE_SSL_REDIREC
 
 Kept out to stay small and reliable:
 
-- Notifications, password reset emails, full-text search engine, marketplace / paid files.
+- Notifications, password reset emails, full-text search engine.
 - Real-time upload progress bars / chunked uploads (useful for large `.blend` files on unstable
   connections).
 - Custom profile folders/ordering — profile sections are derived automatically from post kinds and
@@ -427,8 +487,9 @@ Kept out to stay small and reliable:
 
 ### Where future features plug in
 
-- **Marketplace** → add `price`/`is_for_sale` fields to `Post` or a `Listing` model pointing at
-  `Post`; the existing download view is the natural place to add entitlement checks.
+- **Marketplace** → replace `MockPaymentAdapter` with a real gateway implementing `charge(order)`;
+  add refunds/payouts on top of the stored order snapshots, and point media storage at object
+  storage in Phase 4.
 - **Richer 3D viewer** → bundle Three.js `DRACOLoader`/`MeshoptDecoder` next to the vendored core and
   serve compressed uploads through `post_model`; the detail template already emits the protected
   model URL, and `model-viewer-runtime.js` is isolated from the classic gallery.
