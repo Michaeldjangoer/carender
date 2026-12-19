@@ -242,8 +242,10 @@ export function createCarBackground({ canvas, autoRotate }) {
 
   function resize() {
     var host = canvas.parentElement || canvas;
-    var width = host.clientWidth || canvas.clientWidth || 640;
-    var height = host.clientHeight || canvas.clientHeight || 280;
+    // The hero canvas is intentionally narrower than the hero itself, so
+    // prefer the canvas's CSS box to keep the WebGL aspect ratio correct.
+    var width = canvas.clientWidth || host.clientWidth || 640;
+    var height = canvas.clientHeight || host.clientHeight || 280;
     if (width < 1 || height < 1) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;

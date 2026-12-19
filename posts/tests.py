@@ -1,10 +1,13 @@
 import shutil
 import tempfile
 from io import BytesIO
+from pathlib import Path
 
+from django.conf import settings
 from django.contrib.auth.models import User
+from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
@@ -1618,3 +1621,47 @@ class Gallery3DTests(MediaTestCase):
         )
         self.assertEqual(len(page_two.context["page_obj"]), 4)
         self.assertContains(page_two, 'href="?mode=spherical&amp;page=1"')
+
+
+class StaticThreeAssetsTests(SimpleTestCase):
+    def test_self_hosted_three_assets_and_entry_scripts_exist(self):
+        assets = (
+            "js/vendor/three/LICENSE",
+            "js/vendor/three/three.module.min.js",
+            "js/vendor/three/loaders/GLTFLoader.js",
+            "js/vendor/three/utils/BufferGeometryUtils.js",
+            "js/model-viewer.js",
+            "js/model-viewer-runtime.js",
+            "js/gallery3d.js",
+            "js/gallery3d-runtime.js",
+            "js/car-background.js",
+            "js/car-background-runtime.js",
+        )
+        for asset in assets:
+            with self.subTest(asset=asset):
+                found = finders.find(asset)
+                self.assertIsNotNone(found)
+                self.assertTrue(Path(found).is_file())
+
+    def test_project_templates_and_js_do_not_reference_external_cdns(self):
+        base = Path(settings.BASE_DIR)
+        files = list((base / "templates").rglob("*.html"))
+        js_root = base / "static" / "js"
+        files += [
+            path
+            for path in js_root.rglob("*.js")
+            if "vendor" not in path.parts
+        ]
+        forbidden = (
+            "cdn.jsdelivr",
+            "unpkg.com",
+            "cdnjs.cloudflare",
+            "threejs.org",
+            "googleapis.com",
+            "gstatic.com",
+        )
+        for path in files:
+            text = path.read_text(encoding="utf-8").lower()
+            for marker in forbidden:
+                with self.subTest(path=str(path.relative_to(base)), marker=marker):
+                    self.assertNotIn(marker, text)

@@ -19,11 +19,26 @@ function truncate(text, length) {
 function loadImage(url) {
   return new Promise(function (resolve, reject) {
     var image = new Image();
+    var settled = false;
+    var timer = window.setTimeout(function () {
+      if (settled) return;
+      settled = true;
+      image.onload = null;
+      image.onerror = null;
+      reject(new Error("Gallery image timed out."));
+    }, 25000);
+
     image.decoding = "async";
     image.onload = function () {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
       resolve(image);
     };
     image.onerror = function () {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
       reject(new Error("Could not load gallery image."));
     };
     image.src = url;
@@ -109,6 +124,15 @@ export async function createGallery3D({ canvas, mode, items, autoRotate }) {
   scene.add(root);
   var cardMeshes = [];
 
+  // Fill sparse galleries by cycling the available designs around the 3D
+  // shape, so a small number of posts never leaves the stage empty mid-spin.
+  var minimumCards = mode === "spherical" ? 14 : 9;
+  var displayItems = [];
+  var targetCount = Math.max(loaded.length, minimumCards);
+  for (var displayIndex = 0; displayIndex < targetCount; displayIndex += 1) {
+    displayItems.push(loaded[displayIndex % loaded.length]);
+  }
+
   function addCard(item, texture, index) {
     var card = new THREE.Group();
 
@@ -151,9 +175,12 @@ export async function createGallery3D({ canvas, mode, items, autoRotate }) {
 
   var spinSpeed = 0.22;
   if (mode === "spherical") {
-    var sphereRadius = Math.max(5.8, Math.sqrt(loaded.length) * 1.45);
-    loaded.forEach(function (entry, index) {
-      var y = 1 - ((index + 0.5) / loaded.length) * 2;
+    var sphereRadius = Math.max(
+      5.8,
+      Math.sqrt(displayItems.length) * 1.45
+    );
+    displayItems.forEach(function (entry, index) {
+      var y = 1 - ((index + 0.5) / displayItems.length) * 2;
       var horizontal = Math.sqrt(Math.max(0, 1 - y * y));
       var theta = index * Math.PI * (3 - Math.sqrt(5));
       var position = new THREE.Vector3(
@@ -176,10 +203,10 @@ export async function createGallery3D({ canvas, mode, items, autoRotate }) {
   } else {
     var cylinderRadius = Math.max(
       4.1,
-      (CARD_WIDTH * 1.16 * loaded.length) / (Math.PI * 2)
+      (CARD_WIDTH * 1.16 * displayItems.length) / (Math.PI * 2)
     );
-    loaded.forEach(function (entry, index) {
-      var angle = (index / loaded.length) * Math.PI * 2;
+    displayItems.forEach(function (entry, index) {
+      var angle = (index / displayItems.length) * Math.PI * 2;
       var position = new THREE.Vector3(
         Math.sin(angle) * cylinderRadius,
         0,

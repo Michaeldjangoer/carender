@@ -12,7 +12,7 @@ unstable connections.
 
 ---
 
-## Features (Phase 1.5)
+## Features (Phases 1–2)
 
 - **Accounts & profiles** — register, log in, log out using Django's default `User` model plus a
   `Profile` with display name, bio, headline, location, website, avatar, Markdown resume and an
@@ -78,10 +78,47 @@ unstable connections.
   controls, reduced-motion support, and forms/links that still work without JavaScript.
 - **Admin** — all models are registered in Django admin (`/admin/`) for moderation and cleanup.
 
+### 3D Experience (Phase 2, optional and lazy-loaded)
+
+- **Self-hosted Three.js, no CDN** — Three.js r170 (MIT) is vendored under
+  `static/js/vendor/three/` (`three.module.min.js`, `GLTFLoader.js`, `BufferGeometryUtils.js`,
+  `LICENSE`). Classic gallery/post/profile pages never download it; it is pulled in through a tiny
+  import map only when a visitor explicitly opens a 3D feature.
+- **Lazy `.glb` / `.gltf` viewer** — posts with an uploaded `.glb` or `.gltf` project file show a
+  **View in 3D** panel on the detail page. The viewer loads only after that button is clicked and
+  fetches the model through the visibility-checked `/post/<id>/model/` endpoint (inline
+  `model/gltf-binary` or `model/gltf+json`; private-project models stay owner-only). Drag to rotate,
+  scroll or use the +/- buttons to zoom, arrow keys when focused, Home/Reset; pause when closed,
+  scrolled away or the tab is hidden. If WebGL is unavailable or loading fails, the error is shown
+  inline and the existing download button still works. External file links are not embedded in the
+  viewer (CORS/availability), only uploaded files.
+- **Optional 3D gallery at `/gallery-3d/`** — the classic gallery at `/` is unchanged. The 3D page
+  offers a mode switcher:
+  - **Classic gallery** → `/` (the original responsive card grid).
+  - **Cylindrical** (`/gallery-3d/?mode=cylindrical`, default) — cover cards arranged around the
+    viewer and auto-rotating like a showroom cylinder.
+  - **Spherical** (`/gallery-3d/?mode=spherical`) — cover cards on the surface of a slowly rotating
+    3D sphere.
+  Post covers are downscaled to at most 640px in the browser before upload to the GPU, small result
+  sets cycle around the shape so the stage is never empty, and pagination preserves `mode`.
+  The page always renders a classic server-side card grid first; Three.js mounts over it only after
+  successful initialization. Drag or use arrow keys to spin, click a card to open its post, use
+  **Pause rotation** / **Simple cards**, or **Try 3D anyway** if auto-detected as a weak device.
+  Weak-device detection covers missing WebGL, `saveData`, 2G connections, `deviceMemory <= 2`,
+  `hardwareConcurrency <= 2` and `prefers-reduced-motion`; reduced motion stays static until the
+  visitor resumes rotation, and the original cards remain if JS, WebGL or assets fail.
+- **Rotating 3D car background on the landing hero only** — the `/` hero shows a **3D car
+  background** button only when WebGL is available. Clicking it lazily imports Three.js and draws a
+  small procedural low-poly car that rotates behind the hero at low pixel ratio; no other page
+  includes the canvas or script. Clicking again hides the canvas and pauses rendering; it also
+  pauses off-screen/in hidden tabs and respects `prefers-reduced-motion` (button appears, static
+  car, no auto-spin). With JavaScript disabled or an old browser it simply stays hidden.
+
 ### Performance choices for slow connections
 
-- No external requests at all — no CDN, no Google Fonts, no analytics. One small CSS file and one
-  ~6 KB JS file.
+- No external requests at all — no CDN, no Google Fonts, no analytics. Classic pages load one CSS
+  file and a small (~6 KB) vanilla JS file; Three.js (about 0.8 MB of vendored source total) lives
+  in separate lazy chunks and is not requested until a visitor clicks a 3D control.
 - Gallery and profile cards are paginated (12 per page); gallery images are lazy-loaded.
 - On the post detail page, only the first image is loaded immediately; other carousel images are
   lazy-loaded through `data-src` only when the visitor navigates to them (plus neighbouring slides).
@@ -132,15 +169,24 @@ cdsm/
 │   ├── urls.py
 │   └── tests.py
 ├── templates/
-│   ├── base.html             # Navigation bar, messages, footer
-│   ├── partials/             # field.html, avatar.html, pagination.html
-│   ├── posts/                # gallery, post_detail, post_create, post_confirm_delete, _post_card
+│   ├── base.html             # Navigation bar, messages, footer, scripts block
+│   ├── partials/             # field.html, avatar.html, pagination.html, three_importmap.html
+│   ├── posts/                # gallery, gallery_3d, post_detail, post_create, post_confirm_delete, _post_card
 │   ├── projects/             # project_list, project_detail, project_form, confirm delete, card
 │   └── accounts/             # login, register, profile, profile_edit, profile_projects,
 │                             # profile_articles, profile_videos, profile_files, profile_resume
 ├── static/
-│   ├── css/style.css         # Liquid Glass design system
-│   └── js/app.js             # Carousel, image preview, kind field toggle, avatar preview, messages
+│   ├── css/style.css         # Liquid Glass design system + 3D gallery/viewer/hero styles
+│   └── js/
+│       ├── app.js            # Carousel, image preview, kind field toggle, avatar preview, messages
+│       ├── model-viewer.js           # Post-detail entry; imports runtime only on "View in 3D"
+│       ├── model-viewer-runtime.js   # Three.js GLTFLoader scene, drag/zoom, cleanup
+│       ├── gallery3d.js              # /gallery-3d/ entry, capability checks, fallback controls
+│       ├── gallery3d-runtime.js      # Classic card cylinder + sphere Three.js scenes
+│       ├── car-background.js         # Landing hero opt-in entry, WebGL probe, toggle
+│       ├── car-background-runtime.js # Procedural low-poly rotating car, hero background
+│       └── vendor/three/             # Self-hosted Three.js r170 (module core, GLTFLoader,
+│                                     # BufferGeometryUtils, MIT LICENSE) — no CDN
 ├── media/                    # Uploaded images/files/resumes (created at runtime, not in git)
 └── db.sqlite3                # Local database (created by migrate, not in git)
 ```
@@ -212,16 +258,20 @@ Then visit <http://127.0.0.1:8000/admin/>.
 
 | URL | Page | Access |
 | --- | --- | --- |
-| `/` | Home / Gallery with `?q=` search and `?kind=` filter | Public |
+| `/` | Home / Classic gallery with `?q=` search and `?kind=` filter; optional 3D car hero background | Public |
+| `/gallery-3d/?mode=classic` | Redirects to the classic gallery `/` | Public |
+| `/gallery-3d/` and `?mode=cylindrical` | Optional 3D cylindrical gallery (auto-rotation) with classic fallback | Public; private-project items hidden |
+| `/gallery-3d/?mode=spherical` | Optional 3D spherical gallery (auto-rotation) with classic fallback | Public; private-project items hidden |
 | `/?feed=following` | Personal following feed (falls back to Latest for guests) | Logged in |
 | `/post/new/` | Create new post (kind-aware form) | Logged in (otherwise redirected to login) |
-| `/post/<id>/` | Post detail (images/carousel, Markdown, links, likes, comments) | Public; private-project items owner only |
+| `/post/<id>/` | Post detail (images/carousel, Markdown, links, optional lazy 3D model viewer, likes, comments) | Public; private-project items owner only |
 | `/post/<id>/edit/` | Edit own post | Owner only |
 | `/post/<id>/delete/` | Confirm/delete own post | Owner only |
 | `/post/<id>/like/` | Toggle like (POST) | Logged in |
 | `/post/<id>/comment/` | Add a comment (POST) | Logged in |
 | `/comment/<id>/delete/` | Delete a comment (POST; comment author or post author) | Logged in |
 | `/post/<id>/download/` | Download project file | Public; private-project items owner only |
+| `/post/<id>/model/` | Inline `.glb`/`.gltf` stream for the lazy viewer (GET only) | Same visibility as download; private-project items owner only |
 | `/projects/` | Project list (public + own private) | Public |
 | `/projects/new/` | Create project | Logged in |
 | `/projects/<slug>/` | Project detail with ordered items | Public; private projects owner only |
@@ -249,9 +299,9 @@ Then visit <http://127.0.0.1:8000/admin/>.
 python manage.py test
 ```
 
-159 tests cover registration, login/logout and safe `next` redirects; gallery listing, empty
-states, search, content-kind filters, combined filters, query escaping and pagination query
-preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
+Test count: **173 tests** cover registration, login/logout and safe `next` redirects; gallery
+listing, empty states, search, content-kind filters, combined filters, query escaping and pagination
+query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
 (toggle, anonymous redirect, method restriction); project-file download headers; upload validation
 (missing images, too many images, unsupported project file, fake image bytes); all content kinds
 and their field validation; Markdown sanitization (XSS, `script`/`style`/`iframe`, event handlers,
@@ -262,9 +312,15 @@ filename preservation; comments (create, empty/too-long rejection, chronological
 permissions, login prompts); follows (toggle, self-follow blocked, duplicate DB constraint,
 follower counts, profile button states); the personal following feed; profile editing (owner-only
 403, validation, headline/location/website/resume, Markdown sanitization, PDF upload
-extension/header/size checks, resume removal); avatar upload/replace/remove; and profile tabs with
-counts, active states, empty states and owner/other visibility. Tests use a temporary media
-directory and never touch your real `media/` folder.
+extension/header/size checks, resume removal); avatar upload/replace/remove; profile tabs with
+counts, active states, empty states and owner/other visibility; and Phase 2: lazy `.glb`/`.gltf`
+viewer markup/scripts, inline model endpoint content types/bytes, GET-only restriction, 404s for
+non-models/missing/private-project models, owner-only private model access, `/gallery-3d/` default
+cylindrical/spherical mode switching, classic redirect, invalid-mode fallback, image-only cards,
+server-rendered classic fallback, private-project visibility, mode-preserving pagination, empty
+state, landing-hero car background markup only on `/`, and self-hosted Three.js asset presence with
+no external CDN references in our templates/scripts. Tests use a temporary media directory and
+never touch your real `media/` folder.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once
@@ -327,9 +383,12 @@ media and `db.sqlite3` disappear whenever the service redeploys or restarts. For
 
 In production Django does not serve `/media/` itself by default; configure your web server or
 object storage to serve uploaded files, and keep private-project files protected at that layer
-too. When `DJANGO_DEBUG=0`, settings also enable secure cookies, SSL redirect (configurable via
-`DJANGO_SECURE_SSL_REDIRECT`), `X_FRAME_OPTIONS=DENY`, and optional HSTS via
-`DJANGO_HSTS_SECONDS`.
+too. Uploaded `.glb`/`.gltf` previews are streamed through the protected `/post/<id>/model/` view;
+classic and 3D gallery cards still load their cover image URLs directly, so the same private-media
+protection applies to them. `collectstatic` copies and (with Manifest/compressed storage) compresses
+the vendored Three.js files alongside the rest of `static/`. When `DJANGO_DEBUG=0`, settings also
+enable secure cookies, SSL redirect (configurable via `DJANGO_SECURE_SSL_REDIRECT`),
+`X_FRAME_OPTIONS=DENY`, and optional HSTS via `DJANGO_HSTS_SECONDS`.
 
 ---
 
@@ -349,23 +408,29 @@ too. When `DJANGO_DEBUG=0`, settings also enable secure cookies, SSL redirect (c
   strict `http/https` URL validation; upload extension/size/content checks; private projects return
   404 to non-owners; cross-user edits return 403.
 
-### Deliberately not in Phase 1.5
+### Deliberately out of scope so far
 
 Kept out to stay small and reliable:
 
 - Notifications, password reset emails, full-text search engine, marketplace / paid files.
-- A 3D viewer (Three.js is part of the roadmap: lazy-loaded from our own static files, only
-  downloaded when a visitor clicks “View in 3D”, so gallery/detail pages stay fast on slow links).
 - Real-time upload progress bars / chunked uploads (useful for large `.blend` files on unstable
   connections).
 - Custom profile folders/ordering — profile sections are derived automatically from post kinds and
   projects.
+- Draco/Meshopt-compressed glTF decoding and `.blend`/`.fbx` in-browser rendering — the self-hosted
+  viewer loads standard uploaded `.glb`/`.gltf` files with Three.js `GLTFLoader`; external model
+  URLs are not embedded because of CORS and availability.
+- A fixed uploaded car GLB for the landing hero — the background car is a tiny procedural
+  Three.js mesh, opt-in per visit, so it adds no model download.
+- 3D gallery cards show posts that have a cover image (as the visible classic gallery cards do);
+  pagination is 12 per page and animation runs only while the stage is on screen.
 
 ### Where future features plug in
 
 - **Marketplace** → add `price`/`is_for_sale` fields to `Post` or a `Listing` model pointing at
   `Post`; the existing download view is the natural place to add entitlement checks.
-- **3D viewer** → extend `post_detail` context with the file URL and add a small module to
-  `static/js/`; the detail template already exposes the project file name and extension.
+- **Richer 3D viewer** → bundle Three.js `DRACOLoader`/`MeshoptDecoder` next to the vendored core and
+  serve compressed uploads through `post_model`; the detail template already emits the protected
+  model URL, and `model-viewer-runtime.js` is isolated from the classic gallery.
 - **Notifications** → hook into `Follow`, `Like` and `Comment` model creation or views and add a
   notification model/inbox page.
