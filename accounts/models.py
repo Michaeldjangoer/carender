@@ -2,8 +2,11 @@ import os
 import uuid
 from datetime import date
 
-from django.db import models
 from django.contrib.auth.models import User
+from django.core.validators import FileExtensionValidator
+from django.db import models
+
+from cdsm.validators import HTTP_URL_VALIDATOR
 
 
 def avatar_upload_path(instance, filename):
@@ -11,6 +14,13 @@ def avatar_upload_path(instance, filename):
     ext = os.path.splitext(filename)[1].lower()
     today = date.today()
     return f"avatars/{today:%Y/%m}/{uuid.uuid4().hex}{ext}"
+
+
+def resume_upload_path(instance, filename):
+    """Collision-free resume path; only PDF resumes are accepted by the form."""
+    ext = os.path.splitext(filename)[1].lower()
+    today = date.today()
+    return f"resumes/{today:%Y/%m}/{uuid.uuid4().hex}{ext}"
 
 
 class Profile(models.Model):
@@ -26,8 +36,25 @@ class Profile(models.Model):
         related_name="profile",
     )
     display_name = models.CharField(max_length=80, blank=True)
+    headline = models.CharField(max_length=120, blank=True)
     bio = models.TextField(max_length=500, blank=True)
+    location = models.CharField(max_length=100, blank=True)
+    website = models.URLField(
+        max_length=200,
+        blank=True,
+        validators=[HTTP_URL_VALIDATOR],
+    )
     avatar = models.ImageField(upload_to=avatar_upload_path, blank=True)
+    resume = models.TextField(
+        blank=True,
+        help_text="Markdown resume text (experience, skills, contact).",
+    )
+    resume_file = models.FileField(
+        upload_to=resume_upload_path,
+        blank=True,
+        validators=[FileExtensionValidator(["pdf"])],
+        help_text="Optional PDF resume, up to 5 MB.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

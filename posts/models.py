@@ -6,6 +6,8 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import models
 
+from cdsm.validators import HTTP_URL_VALIDATOR
+
 from .validators import validate_project_file
 
 
@@ -25,18 +27,63 @@ def post_file_path(instance, filename):
 
 
 class Post(models.Model):
+    """An atomic content item: a render, sketch, video link, article or 3D file."""
+
+    class Kind(models.TextChoices):
+        RENDER_3D = "render3d", "3D Render"
+        RENDER_2D = "render2d", "2D Render"
+        SKETCH = "sketch", "Sketch"
+        VIDEO = "video", "Video"
+        ARTICLE = "article", "Article"
+        README = "readme", "README"
+        FILE = "file", "3D File"
+
+    # Visual kinds need at least one uploaded image.
+    VISUAL_KINDS = frozenset({Kind.RENDER_3D, Kind.RENDER_2D, Kind.SKETCH})
+    # Long-form kinds render their Markdown body on the detail page.
+    BODY_KINDS = frozenset({Kind.ARTICLE, Kind.README})
+
     author = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
         related_name="posts",
     )
+    kind = models.CharField(
+        max_length=20,
+        choices=Kind.choices,
+        default=Kind.RENDER_3D,
+    )
+    project = models.ForeignKey(
+        "projects.Project",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="items",
+    )
+    order_in_project = models.PositiveIntegerField(default=0)
     title = models.CharField(max_length=150)
     description = models.TextField(blank=True)
+    body = models.TextField(
+        blank=True,
+        help_text="Markdown for articles and READMEs.",
+    )
     project_file = models.FileField(
         upload_to=post_file_path,
         blank=True,
         validators=[validate_project_file],
         help_text="Optional: .blend, .fbx, .obj, .glb, .zip and more.",
+    )
+    video_url = models.URLField(
+        max_length=500,
+        blank=True,
+        validators=[HTTP_URL_VALIDATOR],
+        help_text="External video link (YouTube, Vimeo, etc.).",
+    )
+    external_url = models.URLField(
+        max_length=500,
+        blank=True,
+        validators=[HTTP_URL_VALIDATOR],
+        help_text="External link, e.g. a 3D model on 3DSky.",
     )
     # Files are stored under a random name to avoid collisions, but the
     # designer's original filename is what people should see/download.
@@ -46,6 +93,10 @@ class Post(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["kind"]),
+            models.Index(fields=["project", "order_in_project"]),
+        ]
 
     def __str__(self):
         return self.title
@@ -56,6 +107,18 @@ class Post(models.Model):
                 self.project_file.name.replace("\\", "/")
             )
         super().save(*args, **kwargs)
+
+    @property
+    def is_visual(self):
+        return self.kind in self.VISUAL_KINDS
+
+    @property
+    def is_long_form(self):
+        return self.kind in self.BODY_KINDS
+
+    @property
+    def is_in_private_project(self):
+        return bool(self.project_id and self.project.is_private)
 
     @property
     def cover(self):

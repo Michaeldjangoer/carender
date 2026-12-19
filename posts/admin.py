@@ -10,9 +10,9 @@ class PostImageInline(admin.TabularInline):
 
 @admin.register(Post)
 class PostAdmin(admin.ModelAdmin):
-    list_display = ("title", "author", "created_at", "has_project_file")
-    list_filter = ("created_at",)
-    search_fields = ("title", "description", "author__username")
+    list_display = ("title", "kind", "project", "author", "created_at", "has_project_file")
+    list_filter = ("kind", "created_at", "project__visibility")
+    search_fields = ("title", "description", "body", "author__username", "project__title")
     inlines = [PostImageInline]
 
     @admin.display(boolean=True, description="Project file")
