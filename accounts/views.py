@@ -9,6 +9,11 @@ from django.db.models import Count, Prefetch
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from cdsm.ratelimit import (
+    check_rate_limit,
+    rate_limit,
+    rate_limit_response,
+)
 from posts.access import visible_posts, visible_projects
 from posts.models import Post
 from projects.models import Project
@@ -24,6 +29,7 @@ FILE_KINDS = ("file",)
 VIDEO_KINDS = ("video",)
 
 
+@rate_limit("register")
 def register(request):
     if request.user.is_authenticated:
         return redirect("gallery")
@@ -45,6 +51,12 @@ class CDSMLoginView(LoginView):
     template_name = "accounts/login.html"
     authentication_form = StyledLoginForm
     redirect_authenticated_user = True
+
+    def post(self, request, *args, **kwargs):
+        allowed, retry_after = check_rate_limit(request, "login")
+        if not allowed:
+            return rate_limit_response(request, retry_after)
+        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
         messages.success(self.request, "Welcome back!")
@@ -202,6 +214,7 @@ def profile_resume(request, username):
 
 
 @login_required
+@rate_limit("upload")
 def profile_edit(request, username):
     if request.user.username != username:
         raise PermissionDenied("You can only edit your own profile.")

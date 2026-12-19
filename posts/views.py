@@ -1,13 +1,21 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.core.paginator import Paginator
+from django.core.paginator import Page, Paginator
 from django.db.models import Count, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
+from cdsm.caching import (
+    GALLERY_CACHE,
+    CachedPaginator,
+    page_cache_timeout,
+    versioned_cache_key,
+)
+from cdsm.ratelimit import rate_limit
 from marketplace.access import (
     can_access_post_content,
     can_access_product,
@@ -28,6 +36,68 @@ MODEL_CONTENT_TYPES = {
     ".glb": "model/gltf-binary",
     ".gltf": "model/gltf+json",
 }
+
+
+def _hydrate_posts(post_ids, *, with_counts):
+    """Fetch card data for cached IDs while keeping the cached order."""
+    if not post_ids:
+        return []
+    posts = (
+        Post.objects.filter(pk__in=post_ids)
+        .select_related("author", "author__profile", "project")
+        .prefetch_related("images")
+    )
+    if with_counts:
+        posts = posts.annotate(
+            like_total=Count("likes", distinct=True),
+            comment_total=Count("comments", distinct=True),
+        )
+    by_id = {post.pk: post for post in posts}
+    return [by_id[pk] for pk in post_ids if pk in by_id]
+
+
+def _cached_post_page(request, cache_slug, queryset, per_page, *, with_counts, extra_parts=()):
+    """Cache the expensive filtered/ordered page ID list and total count.
+
+    The rendered card metadata is fetched fresh for the page's IDs, so cached
+    entries stay small and templates still use normal model objects. Write
+    signals bump the gallery cache generation, making edits visible at once.
+    """
+    timeout = page_cache_timeout()
+    cache_key = None
+    if timeout > 0:
+        user_key = request.user.pk if request.user.is_authenticated else 0
+        cache_key = versioned_cache_key(
+            GALLERY_CACHE,
+            cache_slug,
+            user_key,
+            request.GET.get("page", ""),
+            *extra_parts,
+        )
+        payload = cache.get(cache_key)
+        if payload is not None:
+            posts = _hydrate_posts(payload["ids"], with_counts=with_counts)
+            paginator = CachedPaginator(payload["total"], payload["per_page"])
+            return (
+                Page(posts, payload["number"], paginator),
+                payload["total"],
+            )
+
+    paginator = Paginator(queryset, per_page)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    total = paginator.count
+    if timeout > 0 and cache_key is not None:
+        cache.set(
+            cache_key,
+            {
+                "ids": [post.pk for post in page_obj.object_list],
+                "total": total,
+                "number": page_obj.number,
+                "per_page": per_page,
+            },
+            timeout,
+        )
+    return page_obj, total
 
 
 def gallery(request):
@@ -69,14 +139,20 @@ def gallery(request):
             | Q(project__title__icontains=search_query)
         )
 
-    paginator = Paginator(posts, POSTS_PER_PAGE)
-    page_obj = paginator.get_page(request.GET.get("page"))
+    page_obj, total_posts = _cached_post_page(
+        request,
+        "classic",
+        posts,
+        POSTS_PER_PAGE,
+        with_counts=True,
+        extra_parts=(current_feed, selected_kind, search_query),
+    )
     return render(
         request,
         "posts/gallery.html",
         {
             "page_obj": page_obj,
-            "total_posts": paginator.count,
+            "total_posts": total_posts,
             "current_feed": current_feed,
             "search_query": search_query,
             "selected_kind": selected_kind,
@@ -108,14 +184,19 @@ def gallery_3d(request):
         .prefetch_related("images")
         .order_by("-created_at")
     )
-    paginator = Paginator(posts, GALLERY_3D_PER_PAGE)
-    page_obj = paginator.get_page(request.GET.get("page"))
+    page_obj, total_posts = _cached_post_page(
+        request,
+        "gallery3d",
+        posts,
+        GALLERY_3D_PER_PAGE,
+        with_counts=False,
+    )
     return render(
         request,
         "posts/gallery_3d.html",
         {
             "page_obj": page_obj,
-            "total_posts": paginator.count,
+            "total_posts": total_posts,
             "mode": mode,
         },
     )
@@ -168,6 +249,7 @@ def post_detail(request, pk):
 
 
 @login_required
+@rate_limit("upload")
 def post_create(request):
     if request.method == "POST":
         form = PostForm(request.POST, request.FILES, user=request.user)
@@ -189,6 +271,7 @@ def post_create(request):
 
 
 @login_required
+@rate_limit("upload")
 def post_edit(request, pk):
     post = get_object_or_404(
         Post.objects.select_related("project", "author", "author__profile").prefetch_related(

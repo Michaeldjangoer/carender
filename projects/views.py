@@ -6,6 +6,7 @@ from django.db.models import Count, Max, Prefetch
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
+from cdsm.ratelimit import rate_limit
 from posts.access import can_view_project, visible_projects
 from posts.forms import PostForm
 from posts.models import Post
@@ -84,6 +85,7 @@ def project_create(request):
 
 
 @login_required
+@rate_limit("upload")
 def project_add_item(request, slug):
     project = get_object_or_404(Project, slug=slug)
     if project.owner_id != request.user.id:

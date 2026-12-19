@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block title %}Too many requests - CDSM{% endblock %}
+
+{% block content %}
+  <section class="empty-state glass">
+    <span class="eyebrow">Slow down</span>
+    <h1>Too many requests</h1>
+    <p>{{ message }}</p>
+    <a class="btn btn-primary" href="{% url 'gallery' %}">Back to Gallery</a>
+  </section>
+{% endblock %}

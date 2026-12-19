@@ -2,14 +2,22 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.core.paginator import Paginator
+from django.core.paginator import Page, Paginator
 from django.db.models import Count, Q, Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
+from cdsm.caching import (
+    MARKETPLACE_CACHE,
+    CachedPaginator,
+    page_cache_timeout,
+    versioned_cache_key,
+)
+from cdsm.ratelimit import rate_limit
 from posts.access import can_view_post
 from posts.models import Post
 
@@ -55,17 +63,63 @@ def _product_queryset():
 
 @require_GET
 def marketplace_list(request):
-    products = _public_products().select_related(
-        "seller", "seller__profile", "post", "post__author", "post__author__profile"
-    ).prefetch_related("post__images", "videos")
+    timeout = page_cache_timeout()
+    cache_key = None
+    if timeout > 0:
+        cache_key = versioned_cache_key(
+            MARKETPLACE_CACHE,
+            request.GET.get("page", ""),
+        )
+        payload = cache.get(cache_key)
+        if payload is not None:
+            ids = payload["ids"]
+            if ids:
+                products = list(_product_queryset().filter(pk__in=ids))
+                by_id = {product.pk: product for product in products}
+                products = [by_id[pk] for pk in ids if pk in by_id]
+            else:
+                products = []
+            page_obj = Page(
+                products,
+                payload["number"],
+                CachedPaginator(payload["total"], payload["per_page"]),
+            )
+            return render(
+                request,
+                "marketplace/marketplace_list.html",
+                {
+                    "page_obj": page_obj,
+                    "total_products": payload["total"],
+                },
+            )
+
+    products = (
+        _public_products()
+        .select_related(
+            "seller", "seller__profile", "post", "post__author", "post__author__profile"
+        )
+        .prefetch_related("post__images", "videos")
+    )
     paginator = Paginator(products, PRODUCTS_PER_PAGE)
     page_obj = paginator.get_page(request.GET.get("page"))
+    total_products = paginator.count
+    if timeout > 0 and cache_key is not None:
+        cache.set(
+            cache_key,
+            {
+                "ids": [product.pk for product in page_obj.object_list],
+                "total": total_products,
+                "number": page_obj.number,
+                "per_page": PRODUCTS_PER_PAGE,
+            },
+            timeout,
+        )
     return render(
         request,
         "marketplace/marketplace_list.html",
         {
             "page_obj": page_obj,
-            "total_products": paginator.count,
+            "total_products": total_products,
         },
     )
 
@@ -116,6 +170,7 @@ def product_detail(request, pk):
 
 @login_required
 @require_POST
+@rate_limit("purchase")
 def buy_product(request, pk):
     product = get_object_or_404(Product.objects.select_related("seller", "post"), pk=pk)
     try:
@@ -152,6 +207,7 @@ def checkout(request, pk):
 
 @login_required
 @require_POST
+@rate_limit("purchase")
 def pay_order(request, pk):
     order = get_object_or_404(
         Order.objects.select_related("product"), pk=pk, buyer=request.user
@@ -241,6 +297,7 @@ def seller_dashboard(request):
 
 
 @login_required
+@rate_limit("upload")
 def sell_post(request, pk):
     post = get_object_or_404(
         Post.objects.select_related("author", "project", "author__profile"),
@@ -293,6 +350,7 @@ def sell_post(request, pk):
 
 
 @login_required
+@rate_limit("upload")
 def course_create(request):
     product = Product(seller=request.user, kind=Product.Kind.COURSE)
     if request.method == "POST":
@@ -318,6 +376,7 @@ def course_create(request):
 
 
 @login_required
+@rate_limit("upload")
 def manage_product(request, pk):
     product = get_object_or_404(
         Product.objects.select_related("post", "post__author").prefetch_related("videos"),
