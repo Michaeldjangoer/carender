@@ -1,14 +1,17 @@
 from django.contrib import messages
 from django.contrib.auth import login
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
 from django.contrib.auth.views import LoginView, LogoutView
 from django.core.paginator import Paginator
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
 
 from posts.models import Post
 
 from .forms import RegisterForm, StyledLoginForm
+from .models import Follow
 
 POSTS_PER_PAGE = 12
 
@@ -45,7 +48,9 @@ class CDSMLogoutView(LogoutView):
 
 
 def profile(request, username):
-    profile_user = get_object_or_404(User, username=username)
+    profile_user = get_object_or_404(
+        User.objects.select_related("profile"), username=username
+    )
     posts = (
         Post.objects.filter(author=profile_user)
         .prefetch_related("images")
@@ -59,11 +64,39 @@ def profile(request, username):
     paginator = Paginator(posts, POSTS_PER_PAGE)
     page_obj = paginator.get_page(request.GET.get("page"))
 
+    is_self = request.user.is_authenticated and request.user == profile_user
+    is_following = (
+        request.user.is_authenticated
+        and not is_self
+        and Follow.objects.filter(follower=request.user, following=profile_user).exists()
+    )
+
     return render(
         request,
         "accounts/profile.html",
         {
             "profile_user": profile_user,
             "page_obj": page_obj,
+            "is_self": is_self,
+            "is_following": is_following,
+            "followers_count": profile_user.followers.count(),
+            "following_count": profile_user.following.count(),
         },
     )
+
+
+@login_required
+@require_POST
+def toggle_follow(request, username):
+    target = get_object_or_404(User.objects.select_related("profile"), username=username)
+    if target == request.user:
+        messages.error(request, "You cannot follow yourself.")
+        return redirect("profile", username=target.username)
+
+    follow, created = Follow.objects.get_or_create(follower=request.user, following=target)
+    if created:
+        messages.success(request, f"You are now following {target.profile.name}.")
+    else:
+        follow.delete()
+        messages.info(request, f"You unfollowed {target.profile.name}.")
+    return redirect("profile", username=target.username)

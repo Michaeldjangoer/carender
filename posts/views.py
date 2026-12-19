@@ -2,7 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -15,6 +15,11 @@ POSTS_PER_PAGE = 12
 
 
 def gallery(request):
+    # "latest" for everyone; "following" is a personal feed for logged-in users.
+    current_feed = request.GET.get("feed", "latest")
+    if current_feed != "following" or not request.user.is_authenticated:
+        current_feed = "latest"
+
     posts = (
         Post.objects.select_related("author", "author__profile")
         .prefetch_related("images")
@@ -24,12 +29,20 @@ def gallery(request):
         )
         .order_by("-created_at")
     )
+    if current_feed == "following":
+        following_ids = request.user.following.values_list("following_id", flat=True)
+        posts = posts.filter(Q(author__in=following_ids) | Q(author=request.user))
+
     paginator = Paginator(posts, POSTS_PER_PAGE)
     page_obj = paginator.get_page(request.GET.get("page"))
     return render(
         request,
         "posts/gallery.html",
-        {"page_obj": page_obj, "total_posts": paginator.count},
+        {
+            "page_obj": page_obj,
+            "total_posts": paginator.count,
+            "current_feed": current_feed,
+        },
     )
 
 

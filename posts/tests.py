@@ -8,6 +8,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
+from accounts.models import Follow
+
 from .models import Comment, Like, Post, PostImage
 
 
@@ -402,3 +404,75 @@ class CommentTests(TestCase):
         Comment.objects.create(post=self.post, author=self.reader, body="Hello")
         response = self.client.get(reverse("gallery"))
         self.assertContains(response, 'title="1 comment"')
+
+
+class FeedTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+        cls.sara = User.objects.create_user("sara", password="design-pass-123")
+        cls.omid = User.objects.create_user("omid", password="design-pass-123")
+        cls.maya_post = Post.objects.create(author=cls.maya, title="Maya coupe")
+        cls.reza_post = Post.objects.create(author=cls.reza, title="Reza rally")
+        cls.sara_post = Post.objects.create(author=cls.sara, title="Sara sedan")
+        Follow.objects.create(follower=cls.maya, following=cls.reza)
+
+    def test_anonymous_sees_latest_only_without_feed_tabs(self):
+        response = self.client.get(reverse("gallery"))
+        self.assertEqual(response.context["current_feed"], "latest")
+        for title in ("Maya coupe", "Reza rally", "Sara sedan"):
+            self.assertContains(response, title)
+        self.assertNotContains(response, 'class="feed-tabs"')
+
+    def test_anonymous_following_feed_falls_back_to_latest(self):
+        response = self.client.get(reverse("gallery") + "?feed=following")
+        self.assertEqual(response.context["current_feed"], "latest")
+        self.assertContains(response, "Sara sedan")
+
+    def test_unknown_feed_value_falls_back_to_latest(self):
+        self.client.force_login(self.maya)
+        response = self.client.get(reverse("gallery") + "?feed=weird")
+        self.assertEqual(response.context["current_feed"], "latest")
+        self.assertContains(response, "Sara sedan")
+
+    def test_logged_in_user_sees_feed_tabs(self):
+        self.client.force_login(self.maya)
+        response = self.client.get(reverse("gallery"))
+        self.assertContains(response, 'class="feed-tabs"')
+        self.assertContains(response, reverse("gallery") + "?feed=following")
+        self.assertContains(response, "Following")
+
+    def test_following_feed_shows_followed_and_own_posts(self):
+        self.client.force_login(self.maya)
+        response = self.client.get(reverse("gallery") + "?feed=following")
+        self.assertEqual(response.context["current_feed"], "following")
+        self.assertEqual(response.context["total_posts"], 2)
+        self.assertContains(response, "Maya coupe")
+        self.assertContains(response, "Reza rally")
+        self.assertNotContains(response, "Sara sedan")
+        self.assertContains(response, "From designers you follow")
+
+    def test_following_feed_with_no_follows_still_shows_own_posts(self):
+        self.client.force_login(self.sara)
+        response = self.client.get(reverse("gallery") + "?feed=following")
+        self.assertEqual(response.context["total_posts"], 1)
+        self.assertContains(response, "Sara sedan")
+        self.assertNotContains(response, "Reza rally")
+
+    def test_following_feed_empty_state(self):
+        self.client.force_login(self.omid)
+        response = self.client.get(reverse("gallery") + "?feed=following")
+        self.assertContains(response, "Your following feed is quiet")
+        self.assertContains(response, "Explore the latest designs")
+
+    def test_following_feed_is_empty_after_unfollowing(self):
+        self.client.force_login(self.omid)
+        Follow.objects.create(follower=self.omid, following=self.reza)
+        response = self.client.get(reverse("gallery") + "?feed=following")
+        self.assertContains(response, "Reza rally")
+
+        Follow.objects.filter(follower=self.omid, following=self.reza).delete()
+        response = self.client.get(reverse("gallery") + "?feed=following")
+        self.assertNotContains(response, "Reza rally")
+        self.assertContains(response, "Your following feed is quiet")

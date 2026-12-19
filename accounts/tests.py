@@ -1,6 +1,9 @@
 from django.contrib.auth.models import User
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
+
+from .models import Follow
 
 
 class RegistrationTests(TestCase):
@@ -121,3 +124,93 @@ class LoginLogoutTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("login"))
         self.assertEqual(response.status_code, 302)
+
+
+class FollowTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.maya.profile.display_name = "Maya Designs"
+        cls.maya.profile.save()
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+        cls.reza.profile.display_name = "Reza K."
+        cls.reza.profile.save()
+        cls.sara = User.objects.create_user("sara", password="design-pass-123")
+
+    def test_toggle_requires_login_and_post(self):
+        url = reverse("toggle_follow", args=["reza"])
+        anon = self.client.post(url)
+        self.assertEqual(anon.status_code, 302)
+        self.assertIn(reverse("login"), anon["Location"])
+
+        self.client.force_login(self.maya)
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(Follow.objects.count(), 0)
+
+    def test_toggle_follows_then_unfollows(self):
+        self.client.force_login(self.maya)
+        url = reverse("toggle_follow", args=["reza"])
+
+        response = self.client.post(url)
+        self.assertRedirects(response, reverse("profile", args=["reza"]))
+        self.assertTrue(
+            Follow.objects.filter(follower=self.maya, following=self.reza).exists()
+        )
+
+        profile = self.client.get(reverse("profile", args=["reza"]))
+        self.assertContains(profile, "Unfollow")
+        self.assertEqual(profile.context["followers_count"], 1)
+        self.assertEqual(profile.context["following_count"], 0)
+        self.assertTrue(profile.context["is_following"])
+
+        self.client.post(url)
+        self.assertFalse(
+            Follow.objects.filter(follower=self.maya, following=self.reza).exists()
+        )
+        profile = self.client.get(reverse("profile", args=["reza"]))
+        self.assertNotContains(profile, "Unfollow")
+        self.assertContains(profile, "Follow")
+        self.assertEqual(profile.context["followers_count"], 0)
+
+    def test_cannot_follow_self(self):
+        self.client.force_login(self.maya)
+        response = self.client.post(
+            reverse("toggle_follow", args=["maya"]), follow=True
+        )
+        self.assertRedirects(response, reverse("profile", args=["maya"]))
+        self.assertContains(response, "You cannot follow yourself")
+        self.assertEqual(Follow.objects.count(), 0)
+
+    def test_own_profile_has_no_follow_controls(self):
+        self.client.force_login(self.maya)
+        profile = self.client.get(reverse("profile", args=["maya"]))
+        self.assertTrue(profile.context["is_self"])
+        self.assertNotContains(profile, "Log in to follow")
+        self.assertNotContains(profile, reverse("toggle_follow", args=["maya"]))
+
+    def test_anonymous_sees_login_to_follow(self):
+        profile = self.client.get(reverse("profile", args=["reza"]))
+        self.assertContains(profile, "Log in to follow")
+        self.assertContains(
+            profile,
+            reverse("login") + "?next=" + reverse("profile", args=["reza"]),
+        )
+        self.assertEqual(profile.context["followers_count"], 0)
+
+    def test_profile_follower_and_following_counts(self):
+        Follow.objects.create(follower=self.reza, following=self.maya)
+        Follow.objects.create(follower=self.sara, following=self.maya)
+        Follow.objects.create(follower=self.maya, following=self.reza)
+
+        profile = self.client.get(reverse("profile", args=["maya"]))
+        self.assertEqual(profile.context["followers_count"], 2)
+        self.assertEqual(profile.context["following_count"], 1)
+        self.assertContains(profile, "<span>followers</span>", html=True)
+        self.assertContains(profile, "<span>following</span>", html=True)
+
+    def test_database_prevents_duplicate_and_self_follows(self):
+        Follow.objects.create(follower=self.maya, following=self.reza)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Follow.objects.create(follower=self.maya, following=self.reza)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Follow.objects.create(follower=self.maya, following=self.maya)
