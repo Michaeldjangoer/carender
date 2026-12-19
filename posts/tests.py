@@ -5,16 +5,22 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.cache import cache
+from django.core.files.storage import default_storage
 from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from PIL import Image
 
 from accounts.models import Follow
+from cdsm.caching import GALLERY_CACHE, versioned_cache_key
 from projects.models import Project
 
 from .models import Comment, Like, Post, PostImage
+from .tasks import build_post_image_preview
 
 
 def make_image(name="design.png", color=(90, 120, 255)):
@@ -1665,3 +1671,120 @@ class StaticThreeAssetsTests(SimpleTestCase):
             for marker in forbidden:
                 with self.subTest(path=str(path.relative_to(base)), marker=marker):
                     self.assertNotIn(marker, text)
+
+class GalleryCachingTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.author = User.objects.create_user(
+            "cache-author", password="design-pass-123"
+        )
+        cls.posts = [
+            Post.objects.create(
+                author=cls.author,
+                title=f"Cached design {index:02d}",
+            )
+            for index in range(14)
+        ]
+
+    def test_gallery_page_ids_and_total_are_cached(self):
+        with CaptureQueriesContext(connection) as first_queries:
+            first = self.client.get(reverse("gallery"))
+        self.assertEqual(first.status_code, 200)
+        self.assertContains(first, "Cached design 13")
+        self.assertEqual(first.context["total_posts"], 14)
+
+        key = versioned_cache_key(
+            GALLERY_CACHE, "classic", 0, "", "latest", "", ""
+        )
+        cached = cache.get(key)
+        self.assertIsNotNone(cached)
+        self.assertEqual(cached["total"], 14)
+        self.assertEqual(len(cached["ids"]), 12)
+
+        with CaptureQueriesContext(connection) as second_queries:
+            second = self.client.get(reverse("gallery"))
+        self.assertEqual(second.status_code, 200)
+        self.assertContains(second, "Cached design 13")
+        self.assertLess(len(second_queries), len(first_queries))
+
+    def test_cached_page_two_keeps_titles_and_pager(self):
+        first = self.client.get(reverse("gallery"), {"page": "2"})
+        self.assertEqual(first.status_code, 200)
+        self.assertContains(first, "Page 2 of 2")
+        self.assertEqual(len(first.context["page_obj"]), 2)
+        titles = [post.title for post in first.context["page_obj"]]
+        second = self.client.get(reverse("gallery"), {"page": "2"})
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual([post.title for post in second.context["page_obj"]], titles)
+        self.assertContains(second, "Page 2 of 2")
+
+    def test_new_post_and_like_bump_gallery_cache(self):
+        self.client.get(reverse("gallery"))
+        Post.objects.create(author=self.author, title="Fresh cached design")
+        response = self.client.get(reverse("gallery"))
+        self.assertContains(response, "Fresh cached design")
+
+        visible_post = self.posts[-1]
+        Like.objects.create(user=self.author, post=visible_post)
+        response = self.client.get(reverse("gallery"))
+        self.assertContains(response, 'title="1 like"')
+
+        Comment.objects.create(
+            post=visible_post, author=self.author, body="Nice render"
+        )
+        response = self.client.get(reverse("gallery"))
+        self.assertContains(response, 'title="1 comment"')
+
+    def test_gallery_3d_page_cache_hit_uses_fewer_queries(self):
+        image_post = self.posts[0]
+        PostImage.objects.create(
+            post=image_post,
+            image=make_image("cached-cover.png"),
+            order=0,
+        )
+        with CaptureQueriesContext(connection) as first_queries:
+            first = self.client.get(reverse("gallery_3d"))
+        self.assertEqual(first.status_code, 200)
+        self.assertContains(first, image_post.title)
+
+        with CaptureQueriesContext(connection) as second_queries:
+            second = self.client.get(reverse("gallery_3d"))
+        self.assertEqual(second.status_code, 200)
+        self.assertContains(second, image_post.title)
+        self.assertLess(len(second_queries), len(first_queries))
+
+    @override_settings(CACHE_PAGE_TIMEOUT=0)
+    def test_cache_can_be_disabled_by_timeout_zero(self):
+        first = self.client.get(reverse("gallery"))
+        self.assertEqual(first.status_code, 200)
+        key = versioned_cache_key(
+            GALLERY_CACHE, "classic", 0, "", "latest", "", ""
+        )
+        self.assertIsNone(cache.get(key))
+
+
+class PostTaskTests(MediaTestCase):
+    def test_build_post_image_preview_creates_downscaled_jpeg(self):
+        author = User.objects.create_user("task-author", password="design-pass-123")
+        post = Post.objects.create(author=author, title="Preview task post")
+        post_image = PostImage.objects.create(
+            post=post,
+            image=make_image("large-cover.png", color=(40, 120, 220)),
+            order=0,
+        )
+        preview_name = build_post_image_preview.apply(
+            args=[post_image.pk, 64]
+        ).get()
+        self.assertTrue(preview_name.endswith(".jpg"))
+        self.assertTrue(default_storage.exists(preview_name))
+        with default_storage.open(preview_name, "rb") as stored:
+            with Image.open(stored) as preview:
+                self.assertLessEqual(preview.width, 64)
+                self.assertLessEqual(preview.height, 64)
+                self.assertEqual(preview.format, "JPEG")
+
+    def test_build_post_image_preview_missing_image_is_noop(self):
+        self.assertEqual(
+            build_post_image_preview.apply(args=[999999]).get(),
+            "",
+        )

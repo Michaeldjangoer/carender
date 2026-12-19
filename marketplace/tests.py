@@ -1,10 +1,17 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.core import mail
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
+from cdsm.caching import MARKETPLACE_CACHE, versioned_cache_key
 from posts.models import Post
 from posts.tests import MediaTestCase
 from projects.models import Project
@@ -17,6 +24,10 @@ from .services import (
     create_order,
     get_commission_rate,
     mark_order_paid,
+)
+from .tasks import (
+    cancel_stale_pending_orders,
+    send_purchase_receipt,
 )
 
 
@@ -572,3 +583,132 @@ class MarketplacePageTests(MediaTestCase):
             )
         )
         self.assertEqual(response.status_code, 404)
+
+class MarketplaceCachingTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.seller = User.objects.create_user("cache-seller", password="design-pass-123")
+        cls.course = Product.objects.create(
+            seller=cls.seller,
+            kind=Product.Kind.COURSE,
+            title="Cached course",
+            description="Cached marketplace card.",
+            price=Decimal("20.00"),
+        )
+
+    def test_marketplace_list_cache_hit_and_new_product_invalidation(self):
+        with CaptureQueriesContext(connection) as first_queries:
+            first = self.client.get(reverse("marketplace:list"))
+        self.assertEqual(first.status_code, 200)
+        self.assertContains(first, "Cached course")
+
+        key = versioned_cache_key(MARKETPLACE_CACHE, "")
+        payload = cache.get(key)
+        self.assertIsNotNone(payload)
+        self.assertEqual(payload["total"], 1)
+        self.assertEqual(payload["ids"], [self.course.pk])
+
+        with CaptureQueriesContext(connection) as second_queries:
+            second = self.client.get(reverse("marketplace:list"))
+        self.assertEqual(second.status_code, 200)
+        self.assertContains(second, "Cached course")
+        self.assertLess(len(second_queries), len(first_queries))
+
+        Product.objects.create(
+            seller=self.seller,
+            kind=Product.Kind.COURSE,
+            title="Fresh marketplace course",
+            description="New listing.",
+            price=Decimal("30.00"),
+        )
+        response = self.client.get(reverse("marketplace:list"))
+        self.assertContains(response, "Fresh marketplace course")
+
+    def test_deactivating_listing_invalidates_cached_marketplace(self):
+        self.client.get(reverse("marketplace:list"))
+        self.course.is_active = False
+        self.course.save(update_fields=["is_active"])
+        response = self.client.get(reverse("marketplace:list"))
+        self.assertNotContains(response, "Cached course")
+
+
+class MarketplaceTaskTests(MediaTestCase):
+    def test_cancel_stale_pending_orders_only_cancels_old_pending(self):
+        seller = User.objects.create_user("task-seller", password="design-pass-123")
+        stale_buyer = User.objects.create_user("stale-buyer", password="design-pass-123")
+        fresh_buyer = User.objects.create_user("fresh-buyer", password="design-pass-123")
+        paid_buyer = User.objects.create_user("paid-buyer", password="design-pass-123")
+        product = Product.objects.create(
+            seller=seller,
+            kind=Product.Kind.COURSE,
+            title="Task course",
+            description="Task test course.",
+            price=Decimal("12.00"),
+        )
+        stale_order, _ = create_order(stale_buyer, product)
+        fresh_order, _ = create_order(fresh_buyer, product)
+        paid_order, _ = create_order(paid_buyer, product)
+        paid_order = mark_order_paid(paid_order)
+
+        old_time = timezone.now() - timedelta(hours=100)
+        Order.objects.filter(pk__in=[stale_order.pk, paid_order.pk]).update(
+            created_at=old_time
+        )
+
+        cancelled = cancel_stale_pending_orders.apply(args=[72]).get()
+        self.assertEqual(cancelled, 1)
+
+        stale_order.refresh_from_db()
+        fresh_order.refresh_from_db()
+        paid_order.refresh_from_db()
+        self.assertEqual(stale_order.payment_status, Order.PaymentStatus.CANCELLED)
+        self.assertEqual(fresh_order.payment_status, Order.PaymentStatus.PENDING)
+        self.assertEqual(paid_order.payment_status, Order.PaymentStatus.PAID)
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+    )
+    def test_send_purchase_receipt_emails_buyer(self):
+        seller = User.objects.create_user("receipt-seller", password="design-pass-123")
+        buyer = User.objects.create_user(
+            "receipt-buyer",
+            password="design-pass-123",
+            email="buyer@example.com",
+        )
+        product = Product.objects.create(
+            seller=seller,
+            kind=Product.Kind.COURSE,
+            title="Receipt course",
+            description="Receipt test.",
+            price=Decimal("18.00"),
+        )
+        order, _ = create_order(buyer, product)
+        order = mark_order_paid(order)
+
+        sent = send_purchase_receipt.apply(args=[order.pk]).get()
+        self.assertTrue(sent)
+        self.assertEqual(len(mail.outbox), 1)
+        receipt = mail.outbox[0]
+        self.assertEqual(receipt.to, ["buyer@example.com"])
+        self.assertIn("Receipt course", receipt.subject)
+        self.assertIn("Receipt course", receipt.body)
+        self.assertIn(order.payment_reference, receipt.body)
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+    )
+    def test_send_purchase_receipt_skips_missing_email_and_unpaid_order(self):
+        seller = User.objects.create_user("quiet-seller", password="design-pass-123")
+        buyer = User.objects.create_user("quiet-buyer", password="design-pass-123")
+        product = Product.objects.create(
+            seller=seller,
+            kind=Product.Kind.COURSE,
+            title="Quiet course",
+            description="No email test.",
+            price=Decimal("11.00"),
+        )
+        order, _ = create_order(buyer, product)
+        self.assertFalse(send_purchase_receipt.apply(args=[order.pk]).get())
+        order = mark_order_paid(order)
+        self.assertFalse(send_purchase_receipt.apply(args=[order.pk]).get())
+        self.assertEqual(len(mail.outbox), 0)
