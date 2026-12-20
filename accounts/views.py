@@ -238,6 +238,7 @@ def profile_edit(request, username):
 
 @login_required
 @require_POST
+@rate_limit("follow")
 def toggle_follow(request, username):
     target = get_object_or_404(User.objects.select_related("profile"), username=username)
     if target == request.user:

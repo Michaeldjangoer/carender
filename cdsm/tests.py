@@ -17,7 +17,7 @@ from cdsm.config import database_config
 from cdsm.ratelimit import client_ip
 from django.test import RequestFactory
 from marketplace.models import Order, Product
-from posts.models import Post, PostImage
+from posts.models import Comment, Like, Post, PostImage
 from projects.models import Project
 
 BASE_DIR = Path(settings.BASE_DIR)
@@ -355,6 +355,55 @@ class RateLimitTests(TestCase):
         self.assertEqual(first.status_code, 200)
         second = self.client.post(reverse("post_create"), {})
         self.assertEqual(second.status_code, 429)
+
+    @override_settings(RATE_LIMITS={"like": "1/60"}, RATE_LIMIT_ENABLED=True)
+    def test_like_is_rate_limited_per_user(self):
+        author = User.objects.create_user("like-author", password="design-pass-123")
+        fan = User.objects.create_user("like-fan", password="design-pass-123")
+        post = Post.objects.create(author=author, title="Likeable design")
+        self.client.force_login(fan)
+        url = reverse("post_like", args=[post.pk])
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.assertEqual(Like.objects.filter(post=post).count(), 1)
+        blocked = self.client.post(url)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertIn("Retry-After", blocked)
+        self.assertEqual(Like.objects.filter(post=post).count(), 1)
+
+    @override_settings(RATE_LIMITS={"comment": "1/60"}, RATE_LIMIT_ENABLED=True)
+    def test_comment_is_rate_limited_per_user(self):
+        author = User.objects.create_user("comment-author", password="design-pass-123")
+        commenter = User.objects.create_user(
+            "commenter", password="design-pass-123"
+        )
+        post = Post.objects.create(author=author, title="Commentable design")
+        self.client.force_login(commenter)
+        url = reverse("comment_create", args=[post.pk])
+        self.assertEqual(self.client.post(url, {"body": "First"}).status_code, 302)
+        self.assertEqual(Comment.objects.filter(post=post).count(), 1)
+        blocked = self.client.post(url, {"body": "Second"})
+        self.assertEqual(blocked.status_code, 429)
+        self.assertIn("Retry-After", blocked)
+        self.assertEqual(Comment.objects.filter(post=post).count(), 1)
+
+    @override_settings(RATE_LIMITS={"follow": "1/60"}, RATE_LIMIT_ENABLED=True)
+    def test_follow_toggle_is_rate_limited_per_user(self):
+        target = User.objects.create_user("follow-target", password="design-pass-123")
+        follower = User.objects.create_user(
+            "follow-fan", password="design-pass-123"
+        )
+        self.client.force_login(follower)
+        url = reverse("toggle_follow", args=[target.username])
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.assertTrue(
+            Follow.objects.filter(follower=follower, following=target).exists()
+        )
+        blocked = self.client.post(url)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertIn("Retry-After", blocked)
+        self.assertTrue(
+            Follow.objects.filter(follower=follower, following=target).exists()
+        )
 
     @override_settings(
         RATE_LIMITS={"register": "1/3600"},

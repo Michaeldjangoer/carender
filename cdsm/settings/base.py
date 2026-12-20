@@ -218,6 +218,9 @@ RATE_LIMITS = {
     # Format: "<max requests>/<window in seconds>"
     "login": os.environ.get("RATE_LIMIT_LOGIN", "10/60"),
     "register": os.environ.get("RATE_LIMIT_REGISTER", "5/3600"),
+    "like": os.environ.get("RATE_LIMIT_LIKE", "60/60"),
+    "comment": os.environ.get("RATE_LIMIT_COMMENT", "20/60"),
+    "follow": os.environ.get("RATE_LIMIT_FOLLOW", "30/60"),
     "purchase": os.environ.get("RATE_LIMIT_PURCHASE", "30/60"),
     "upload": os.environ.get("RATE_LIMIT_UPLOAD", "30/60"),
 }

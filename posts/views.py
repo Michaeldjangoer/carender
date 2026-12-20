@@ -361,6 +361,7 @@ def post_cover(request, pk):
 
 @login_required
 @require_POST
+@rate_limit("like")
 def post_like(request, pk):
     post = get_object_or_404(visible_posts(request.user).select_related("project"), pk=pk)
     like, created = Like.objects.get_or_create(user=request.user, post=post)
@@ -374,6 +375,7 @@ def post_like(request, pk):
 
 @login_required
 @require_POST
+@rate_limit("comment")
 def comment_create(request, pk):
     post = get_object_or_404(visible_posts(request.user).select_related("project"), pk=pk)
     form = CommentForm(request.POST)
