@@ -72,6 +72,11 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
 
+# Media serving is opt-in in production: enable it when Gunicorn is the only
+# web server (e.g. DJANGO_SERVE_MEDIA=true on Render); disable it when a CDN or
+# object storage serves MEDIA_URL directly.
+SERVE_MEDIA = env_bool("DJANGO_SERVE_MEDIA", False)
+
 # Background tasks require a real broker in production (Redis by default).
 CELERY_BROKER_URL = (
     os.environ.get("CELERY_BROKER_URL", "").strip()

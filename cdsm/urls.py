@@ -1,7 +1,11 @@
+import re
+from urllib.parse import urlsplit
+
 from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
+
+from .media import serve_media
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -11,5 +15,13 @@ urlpatterns = [
     path("", include("marketplace.urls")),
 ]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+_media = urlsplit(settings.MEDIA_URL)
+_media_path = _media.path.strip("/")
+if _media_path and not _media.scheme and not _media.netloc:
+    urlpatterns.append(
+        re_path(
+            rf"^{re.escape(_media_path)}/(?P<path>.*)$",
+            serve_media,
+            name="serve_media",
+        )
+    )

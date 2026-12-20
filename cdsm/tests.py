@@ -2,11 +2,14 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
@@ -79,6 +82,7 @@ class SettingsSplitTests(SimpleTestCase):
             "'cache_backend': settings.CACHES['default']['BACKEND'], "
             "'celery_eager': settings.CELERY_TASK_ALWAYS_EAGER, "
             "'email_backend': settings.EMAIL_BACKEND, "
+            "'serve_media': settings.SERVE_MEDIA, "
             "'db_engine': settings.DATABASES['default']['ENGINE'], "
             "'db_conn_age': settings.DATABASES['default']['CONN_MAX_AGE'], "
             "'db_health': settings.DATABASES['default']['CONN_HEALTH_CHECKS']"
@@ -108,9 +112,25 @@ class SettingsSplitTests(SimpleTestCase):
             data["email_backend"],
             "django.core.mail.backends.smtp.EmailBackend",
         )
+        self.assertFalse(data["serve_media"])
         self.assertEqual(data["db_engine"], "django.db.backends.postgresql")
         self.assertEqual(data["db_conn_age"], 600)
         self.assertTrue(data["db_health"])
+
+    def test_production_media_serving_is_opt_in(self):
+        script = (
+            "import django; from django.conf import settings; "
+            "print(settings.SERVE_MEDIA)"
+        )
+        default = run_django_script(script, PRODUCTION_ENV)
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertEqual(default.stdout.strip().splitlines()[-1], "False")
+        enabled = run_django_script(
+            script,
+            {**PRODUCTION_ENV, "DJANGO_SERVE_MEDIA": "true"},
+        )
+        self.assertEqual(enabled.returncode, 0, enabled.stderr)
+        self.assertEqual(enabled.stdout.strip().splitlines()[-1], "True")
 
     def test_production_requires_secret_allowed_hosts_and_database(self):
         script = "import django; from django.conf import settings; print(settings.DEBUG)"
@@ -337,6 +357,13 @@ class ProxySSLRedirectTests(TestCase):
 
 
 class RateLimitTests(TestCase):
+    def setUp(self):
+        # Freeze the fixed-window clock so requests in one test never straddle
+        # a minute boundary (e.g. 1700000000 -> window ends 40s later).
+        patcher = patch("cdsm.ratelimit.time.time", return_value=1_700_000_000.0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_client_ip_can_trust_proxy_header_when_configured(self):
         request = RequestFactory().get(
             "/",
@@ -477,3 +504,96 @@ class RateLimitTests(TestCase):
         for _ in range(2):
             response = self.client.post(reverse("register"), payload)
             self.assertEqual(response.status_code, 200)
+
+
+class MediaServingTests(TestCase):
+    def setUp(self):
+        self._media_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._media_dir.cleanup)
+        override = override_settings(
+            MEDIA_ROOT=self._media_dir.name,
+            SERVE_MEDIA=True,
+        )
+        override.enable()
+        self.addCleanup(override.disable)
+        self.owner = User.objects.create_user(
+            "media-owner", password="design-pass-123"
+        )
+        self.other = User.objects.create_user(
+            "media-other", password="design-pass-123"
+        )
+
+    def _post_with_image(self, *, project=None, name="cover.png", data=b"PNG-DATA"):
+        post = Post.objects.create(
+            author=self.owner,
+            title="Media test",
+            project=project,
+        )
+        image = PostImage.objects.create(
+            post=post,
+            image=SimpleUploadedFile(name, data, content_type="image/png"),
+        )
+        return post, image
+
+    def test_public_post_image_is_served(self):
+        _, image = self._post_with_image()
+        response = self.client.get(image.image.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"PNG-DATA")
+        self.assertEqual(response["Cache-Control"], "public, max-age=604800")
+
+    def test_private_project_image_requires_owner(self):
+        private = Project.objects.create(
+            owner=self.owner,
+            title="Private media",
+            visibility=Project.Visibility.PRIVATE,
+        )
+        _, image = self._post_with_image(
+            project=private, name="secret.png", data=b"SECRET"
+        )
+        self.assertEqual(self.client.get(image.image.url).status_code, 404)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(image.image.url).status_code, 404)
+        self.client.force_login(self.owner)
+        response = self.client.get(image.image.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"SECRET")
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+
+    def test_project_files_never_served_by_public_media_route(self):
+        post = Post.objects.create(
+            author=self.owner,
+            title="File post",
+            kind=Post.Kind.FILE,
+        )
+        post.project_file = SimpleUploadedFile("model.blend", b"BLEND-DATA")
+        post.save()
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(post.project_file.url).status_code, 404)
+        download = self.client.get(reverse("post_download", args=[post.pk]))
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(b"".join(download.streaming_content), b"BLEND-DATA")
+
+    def test_public_media_prefixes_are_served_and_unknown_paths_blocked(self):
+        root = Path(settings.MEDIA_ROOT)
+        for relative in (
+            "avatars/2026/01/a.png",
+            "resumes/2026/01/r.pdf",
+            "marketplace/covers/2026/01/c.png",
+        ):
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"FILE")
+            response = self.client.get(f"{settings.MEDIA_URL}{relative}")
+            self.assertEqual(response.status_code, 200, relative)
+            self.assertEqual(b"".join(response.streaming_content), b"FILE")
+        hidden = root / "private" / "secret.txt"
+        hidden.parent.mkdir(parents=True, exist_ok=True)
+        hidden.write_bytes(b"HIDDEN")
+        response = self.client.get(f"{settings.MEDIA_URL}private/secret.txt")
+        self.assertEqual(response.status_code, 404)
+
+    @override_settings(SERVE_MEDIA=False)
+    def test_media_serving_can_be_disabled(self):
+        _, image = self._post_with_image()
+        self.assertEqual(self.client.get(image.image.url).status_code, 404)

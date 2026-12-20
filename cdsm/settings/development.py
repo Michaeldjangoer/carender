@@ -3,8 +3,10 @@
 import os
 
 from .base import *  # noqa: F401,F403
+from cdsm.config import env_bool
 
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+SERVE_MEDIA = env_bool("DJANGO_SERVE_MEDIA", DEBUG)
 
 if not SECRET_KEY:
     SECRET_KEY = "dev-only-insecure-key-change-me-before-deploying"

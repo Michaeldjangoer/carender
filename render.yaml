@@ -10,6 +10,11 @@
 #   Blueprint (the value is intentionally not stored in this file).
 # - CACHE_URL / REDIS_URL, CELERY_BROKER_URL and DJANGO_MEDIA_ROOT are optional
 #   dashboard values. Without Redis the app uses LocMem cache + DB sessions.
+# - DJANGO_SERVE_MEDIA=true lets Django serve uploaded images/PDFs for this
+#   single-service deploy (project files stay behind protected download URLs).
+#   Set it to false if a CDN/object storage serves MEDIA_URL instead.
+# - If the service is not named "cdsm", update DJANGO_ALLOWED_HOSTS and
+#   DJANGO_CSRF_TRUSTED_ORIGINS to its exact https hostname.
 
 services:
   - type: web
@@ -26,9 +31,11 @@ services:
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DJANGO_ALLOWED_HOSTS
-        value: ".onrender.com"
+        value: "cdsm.onrender.com"
       - key: DJANGO_CSRF_TRUSTED_ORIGINS
-        value: "https://*.onrender.com"
+        value: "https://cdsm.onrender.com"
+      - key: DJANGO_SERVE_MEDIA
+        value: "true"
       - key: PYTHON_VERSION
         value: "3.13.7"
       # Render terminates TLS and proxies requests with X-Forwarded-Proto and

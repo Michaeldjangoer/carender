@@ -130,6 +130,10 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = os.environ.get("DJANGO_MEDIA_URL", "media/")
 # Override with DJANGO_MEDIA_ROOT in production (e.g. a Render persistent disk).
 MEDIA_ROOT = Path(os.environ.get("DJANGO_MEDIA_ROOT", BASE_DIR / "media"))
+# Serve uploaded media through Django's media URL when no external web server
+# or object storage does it. Disabled by default in production; the Render
+# blueprint enables it so a single web service works out of the box.
+SERVE_MEDIA = env_bool("DJANGO_SERVE_MEDIA", False)
 
 # Media is served through the named "default" storage alias. Point
 # DJANGO_MEDIA_STORAGE_BACKEND (and optional JSON options) at S3/object storage
