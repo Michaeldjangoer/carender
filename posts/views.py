@@ -1,3 +1,5 @@
+import mimetypes
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
@@ -328,6 +330,33 @@ def post_delete(request, pk):
         return redirect("profile", username=username)
 
     return render(request, "posts/post_confirm_delete.html", {"post": post})
+
+
+@require_GET
+def post_cover(request, pk):
+    """Serve a post cover only when the post is visible to the requester.
+
+    Public content keeps using its direct media URL in templates. Cards for
+    private-project posts point here so non-owners get a 404 instead of a
+    public media URL.
+    """
+    post = get_object_or_404(
+        visible_posts(request.user, Post.objects.select_related("project")),
+        pk=pk,
+    )
+    image = post.images.first()
+    if image is None or not image.image:
+        raise Http404("This post has no cover image.")
+    try:
+        file_handle = image.image.open("rb")
+    except OSError as exc:
+        raise Http404("This post has no cover image.") from exc
+    content_type = (
+        mimetypes.guess_type(image.image.name)[0] or "application/octet-stream"
+    )
+    response = FileResponse(file_handle, content_type=content_type)
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @login_required

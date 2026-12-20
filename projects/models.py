@@ -74,3 +74,14 @@ class Project(models.Model):
             if cover:
                 return cover
         return None
+
+    @property
+    def cover_url(self):
+        """Cover URL; private projects use the visibility-checked endpoint."""
+        for item in self.items.all():
+            cover = item.cover
+            if cover:
+                if self.is_private:
+                    return reverse("post_cover", kwargs={"pk": item.pk})
+                return cover.image.url
+        return ""

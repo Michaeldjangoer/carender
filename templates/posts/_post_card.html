@@ -1,9 +1,9 @@
 {% load static %}
 <article class="post-card glass">
-  {% with cover=post.cover %}
+  {% with cover_url=post.cover_url %}
     <div class="post-card-media">
-      {% if cover %}
-        <img src="{{ cover.image.url }}"
+      {% if cover_url %}
+        <img src="{{ cover_url }}"
              alt="{{ post.title }}"
              loading="lazy"
              decoding="async"

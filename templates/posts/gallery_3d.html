@@ -75,17 +75,17 @@
       {% if page_obj.object_list %}
         <div class="gallery3d-grid">
           {% for post in page_obj %}
-            {% with cover=post.cover %}
-              {% if cover %}
+            {% with cover_url=post.cover_url %}
+              {% if cover_url %}
                 <a class="gallery3d-card glass"
                    href="{% url 'post_detail' pk=post.pk %}"
                    data-gallery3d-card
-                   data-image-url="{{ cover.image.url }}"
+                   data-image-url="{{ cover_url }}"
                    data-title="{{ post.title }}"
                    data-author="{{ post.author.profile.name }}"
                    data-kind="{{ post.get_kind_display }}">
                   <span class="gallery3d-card-media">
-                    <img src="{{ cover.image.url }}" alt="{{ post.title }}" loading="lazy" decoding="async">
+                    <img src="{{ cover_url }}" alt="{{ post.title }}" loading="lazy" decoding="async">
                   </span>
                   <span class="gallery3d-card-copy">
                     <span class="kind-badge">{{ post.get_kind_display }}</span>

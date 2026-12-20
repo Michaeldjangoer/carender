@@ -1150,6 +1150,61 @@ class PrivateProjectVisibilityTests(MediaTestCase):
         self.assertEqual(Like.objects.count(), 0)
         self.assertEqual(Comment.objects.count(), 0)
 
+    def test_private_cover_requires_visibility_and_templates_use_protected_url(self):
+        private_image = PostImage.objects.create(
+            post=self.private_post,
+            image=make_image("private-cover.png"),
+            order=0,
+        )
+        public_image = PostImage.objects.create(
+            post=self.public_post,
+            image=make_image("public-cover.png"),
+            order=0,
+        )
+        cover_url = reverse("post_cover", args=[self.private_post.pk])
+
+        self.assertEqual(self.client.get(cover_url).status_code, 404)
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(cover_url).status_code, 404)
+
+        self.client.force_login(self.maya)
+        response = self.client.get(cover_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        with default_storage.open(private_image.image.name, "rb") as stored:
+            expected = stored.read()
+        self.assertEqual(b"".join(response.streaming_content), expected)
+
+        gallery = self.client.get(reverse("gallery"))
+        self.assertContains(gallery, cover_url)
+        self.assertNotContains(gallery, private_image.image.url)
+        self.assertContains(gallery, public_image.image.url)
+
+        profile = self.client.get(reverse("profile", args=["maya"]))
+        self.assertContains(profile, cover_url)
+        self.assertNotContains(profile, private_image.image.url)
+
+        projects = self.client.get(reverse("project_list"))
+        self.assertContains(projects, cover_url)
+        self.assertNotContains(projects, private_image.image.url)
+
+        gallery_3d = self.client.get(reverse("gallery_3d"))
+        self.assertContains(gallery_3d, cover_url)
+        self.assertNotContains(gallery_3d, private_image.image.url)
+
+        self.assertEqual(
+            self.client.get(reverse("post_cover", args=[self.standalone.pk])).status_code,
+            404,
+        )
+
+        self.client.logout()
+        public_cover = self.client.get(
+            reverse("post_cover", args=[self.public_post.pk])
+        )
+        self.assertEqual(public_cover.status_code, 200)
+        self.assertEqual(self.client.get(cover_url).status_code, 404)
+        self.assertEqual(self.client.post(cover_url).status_code, 405)
+
 
 class GallerySearchFilterTests(TestCase):
     @classmethod

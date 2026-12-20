@@ -160,6 +160,8 @@ class Product(models.Model):
     @property
     def cover_url(self):
         if self.post_id:
+            if self.post.is_in_private_project:
+                return reverse("post_cover", kwargs={"pk": self.post_id})
             cover = self.post.cover
             return cover.image.url if cover else ""
         return self.cover_image.url if self.cover_image else ""

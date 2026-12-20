@@ -5,6 +5,7 @@ from datetime import date
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import models
+from django.urls import reverse
 
 from cdsm.validators import HTTP_URL_VALIDATOR
 
@@ -129,6 +130,16 @@ class Post(models.Model):
         """First image in the gallery, or None."""
         images = list(self.images.all())
         return images[0] if images else None
+
+    @property
+    def cover_url(self):
+        """Cover URL; private-project covers go through the protected endpoint."""
+        cover = self.cover
+        if cover is None:
+            return ""
+        if self.is_in_private_project:
+            return reverse("post_cover", kwargs={"pk": self.pk})
+        return cover.image.url
 
     @property
     def project_file_name(self):

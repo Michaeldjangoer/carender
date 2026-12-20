@@ -2,9 +2,9 @@
 <article class="project-card glass">
   <a class="project-card-media" href="{{ project.get_absolute_url }}"
      aria-label="Open project {{ project.title }}">
-    {% with cover=project.cover_image %}
-      {% if cover %}
-        <img src="{{ cover.image.url }}"
+    {% with cover_url=project.cover_url %}
+      {% if cover_url %}
+        <img src="{{ cover_url }}"
              alt="{{ project.title }}"
              loading="lazy"
              decoding="async"
