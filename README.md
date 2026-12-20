@@ -173,20 +173,28 @@ keeps the app usable on slow or unstable connections.
   schedule. `marketplace.tasks.cancel_stale_pending_orders` cancels abandoned pending orders,
   `marketplace.tasks.send_purchase_receipt` emails a plain-text receipt after payment (queued via
   `transaction.on_commit`), and `posts.tasks.build_post_image_preview` creates a downscaled JPEG
-  preview in the configured default storage. Development uses `memory://` and eager execution so
-  no worker is required; production defaults to Redis with eager off. Configure SMTP with the
-  `DJANGO_EMAIL_*` variables.
+  preview in the configured default storage. Tasks retry transient storage/database/SMTP failures
+  with backoff; preview generation skips missing or corrupt source files and writes a deterministic
+  per-image path, stale-order cleanup only updates still-pending orders (clamping the age argument
+  to at least one hour), and receipts record `Order.receipt_sent_at` so repeated runs do not email
+  twice. Development uses `memory://` and eager execution so no worker is required; production
+  defaults to Redis with eager off. Configure SMTP with the `DJANGO_EMAIL_*` variables.
 - **Production security hardening** — production always forces `DEBUG=False` even if
   `DJANGO_DEBUG=1` is set, requires a unique `DJANGO_SECRET_KEY` of at least 50 characters,
-  non-empty `DJANGO_ALLOWED_HOSTS` and a `DATABASE_URL`. It enables HTTPS redirect, `Secure` and
-  `HttpOnly` cookies with `SameSite=Lax`, one-year HSTS (optional subdomains/preload), `X-Frame-
-  Options: DENY`, `X-Content-Type-Options: nosniff`, a same-origin referrer policy and a trusted
-  proxy SSL header. Optional key rotation works via `DJANGO_SECRET_KEY_FALLBACKS`.
+  non-empty `DJANGO_ALLOWED_HOSTS` and a `DATABASE_URL`, and rejects wildcard hosts and non-HTTPS
+  `CSRF_TRUSTED_ORIGINS`. It enables HTTPS redirect, `Secure` and `HttpOnly` cookies with
+  `SameSite=Lax`, one-year HSTS (optional subdomains/preload), `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, a same-origin referrer policy and the
+  `X-Forwarded-Proto` proxy header (correct for Render's TLS-terminating proxy, so HTTPS redirect
+  does not loop). Optional key rotation works via `DJANGO_SECRET_KEY_FALLBACKS`; `build.sh` runs
+  `check --deploy` at warning level.
 - **Lightweight rate limiting** — cache-backed fixed-window limits protect `login` (10/min),
-  `register` (5/hour), `purchase` (30/min) and `upload` (30/min) endpoints, returning a styled
-  `429.html` page with `Retry-After`. Every value is configurable (`RATE_LIMIT_LOGIN`,
-  `RATE_LIMIT_REGISTER`, `RATE_LIMIT_PURCHASE`, `RATE_LIMIT_UPLOAD` as `count/window_seconds`),
-  can be disabled with `RATE_LIMIT_ENABLED=False`, and fails open if the cache is unavailable.
+  `register` (5/hour), `like` (60/min), `comment` (20/min), `follow`/unfollow (30/min),
+  `purchase` (30/min) and `upload` (30/min) endpoints, returning a styled `429.html` page with
+  `Retry-After`. Every value is configurable (`RATE_LIMIT_LOGIN`, `RATE_LIMIT_REGISTER`,
+  `RATE_LIMIT_LIKE`, `RATE_LIMIT_COMMENT`, `RATE_LIMIT_FOLLOW`, `RATE_LIMIT_PURCHASE`,
+  `RATE_LIMIT_UPLOAD` as `count/window_seconds`), can be disabled with
+  `RATE_LIMIT_ENABLED=False`, and fails open if the cache is unavailable.
   `RATE_LIMIT_TRUST_X_FORWARDED_FOR=true` uses the first `X-Forwarded-For` IP when running behind
   a trusted proxy such as Render's load balancer (the Render blueprint enables it).
 
@@ -308,7 +316,7 @@ cdsm/
 | `posts.Comment` | `post`, `author`, `body` (max 1000 chars), timestamps; ordered oldest first. |
 | `marketplace.Product` | `seller`, `kind` (`file`/`article`/`course`), optional one-to-one `post`, course `title`/`description`/`cover_image`, `price`, `currency`, `is_active`, timestamps. |
 | `marketplace.ProductVideo` | Ordered lesson link (`url`, optional `title`, `order`) belonging to a course. |
-| `marketplace.Order` | Buyer/seller and product snapshots, `amount`, `currency`, stored `platform_fee` and `commission_rate`, `payment_status` (`pending`/`paid`/`cancelled`), `payment_reference`, `payment_provider`, `paid_at`, timestamps. |
+| `marketplace.Order` | Buyer/seller and product snapshots, `amount`, `currency`, stored `platform_fee` and `commission_rate`, `payment_status` (`pending`/`paid`/`cancelled`), `payment_reference`, `payment_provider`, `paid_at`, `receipt_sent_at`, timestamps. |
 
 Avatars are stored under `media/avatars/YYYY/MM/` and resumes under `media/resumes/YYYY/MM/` with
 collision-free random names. Original extensions are validated against narrow allowlists (and
@@ -412,6 +420,7 @@ Then visit <http://127.0.0.1:8000/admin/>.
 | `/?feed=following` | Personal following feed (falls back to Latest for guests) | Logged in |
 | `/post/new/` | Create new post (kind-aware form) | Logged in (otherwise redirected to login) |
 | `/post/<id>/` | Post detail (images/carousel, Markdown, links, optional lazy 3D model viewer, likes, comments) | Public; private-project items owner only |
+| `/post/<id>/cover/` | Visibility-checked cover image stream (GET only; used for private-project covers) | Same visibility as the post |
 | `/post/<id>/edit/` | Edit own post | Owner only |
 | `/post/<id>/delete/` | Confirm/delete own post | Owner only |
 | `/post/<id>/like/` | Toggle like (POST) | Logged in |
@@ -456,7 +465,7 @@ Then visit <http://127.0.0.1:8000/admin/>.
 python manage.py test
 ```
 
-Test count: **232 tests** cover registration, login/logout and safe `next` redirects; gallery
+Test count: **241 tests** cover registration, login/logout and safe `next` redirects; gallery
 listing, empty states, search, content-kind filters, combined filters, query escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
 (toggle, anonymous redirect, method restriction); project-file download headers; upload validation
@@ -490,7 +499,10 @@ for cached gallery/3D gallery/marketplace pages, Redis-unavailable in-memory fal
 proxy-aware client IP, disable switch), Celery stale-order cancellation, receipt emails and image
 preview generation. Tests use a temporary media directory and never touch your real `media/`
 folder; the custom test runner clears the cache before every test so cached pages cannot leak
-between tests.
+between tests. The hardening pass adds protected-cover visibility tests (anonymous/other 404,
+owner-only stream, template URLs), like/comment/follow rate-limit tests, production wildcard-host,
+non-HTTPS CSRF-origin, deploy-check and proxy-redirect-loop tests, and Celery missing/corrupt-file
+and idempotency tests.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once
@@ -525,6 +537,9 @@ production. Production refuses to start without a unique `DJANGO_SECRET_KEY` (50
 | `RATE_LIMIT_TRUST_X_FORWARDED_FOR` | `0` | Use the first `X-Forwarded-For` IP; enable on Render/behind a trusted proxy. |
 | `RATE_LIMIT_LOGIN` | `10/60` | Login POST limit: requests/window in seconds. |
 | `RATE_LIMIT_REGISTER` | `5/3600` | Registration POST limit. |
+| `RATE_LIMIT_LIKE` | `60/60` | Like/unlike POST limit per user/IP. |
+| `RATE_LIMIT_COMMENT` | `20/60` | Comment POST limit per user/IP. |
+| `RATE_LIMIT_FOLLOW` | `30/60` | Follow/unfollow POST limit per user/IP. |
 | `RATE_LIMIT_PURCHASE` | `30/60` | Buy/pay POST limit per user/IP. |
 | `RATE_LIMIT_UPLOAD` | `30/60` | Post/project/profile/course/listing mutation limit per user/IP. |
 
@@ -646,20 +661,25 @@ media and any local `db.sqlite3` disappear whenever the service redeploys or res
 
 In production Django does not serve `/media/` itself by default; configure your web server or
 object storage to serve uploaded files, and keep private-project files protected at that layer
-too. Uploaded `.glb`/`.gltf` previews are streamed through the protected `/post/<id>/model/` view;
-classic and 3D gallery cards still load their cover image URLs directly, so the same private-media
-protection applies to them. `collectstatic` copies and (with Manifest/compressed storage) compresses
-the vendored Three.js files alongside the rest of `static/`.
+too. Uploaded `.glb`/`.gltf` previews are streamed through the protected `/post/<id>/model/` view,
+and private-project post covers (cards, profiles, projects, 3D gallery and marketplace listings)
+are streamed through the visibility-checked `/post/<id>/cover/` endpoint; public covers keep
+loading their direct media URLs. Post detail images still use media URLs and should stay protected
+at the media layer when private projects are in use. `collectstatic` copies and (with
+Manifest/compressed storage) compresses the vendored Three.js files alongside the rest of
+`static/`.
 
 The production settings module always enforces `DEBUG=False`, HTTPS redirect
 (`DJANGO_SECURE_SSL_REDIRECT`), `Secure` + `HttpOnly` + `SameSite=Lax` session/CSRF cookies,
 one-year HSTS with subdomains/preload (`DJANGO_HSTS_SECONDS`, `DJANGO_HSTS_INCLUDE_SUBDOMAINS`,
 `DJANGO_HSTS_PRELOAD`), `X_FRAME_OPTIONS=DENY`, `X-Content-Type-Options: nosniff`, a same-origin
-referrer policy and the `X-Forwarded-Proto` proxy header. Rate limiting is enabled by default;
-`render.yaml` sets `RATE_LIMIT_TRUST_X_FORWARDED_FOR=true` so limits apply per client IP behind
-Render's proxy rather than sharing the proxy address. Configure SMTP with the `DJANGO_EMAIL_*`
-variables to deliver purchase receipts, and run `python manage.py check --deploy` with your
-production environment to review the security checks.
+referrer policy and the `X-Forwarded-Proto` proxy header. It also refuses wildcard
+`DJANGO_ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` entries that are not absolute `https://` URLs.
+Rate limiting is enabled by default; `render.yaml` sets `RATE_LIMIT_TRUST_X_FORWARDED_FOR=true`
+so limits apply per client IP behind Render's proxy rather than sharing the proxy address.
+Configure SMTP with the `DJANGO_EMAIL_*` variables to deliver purchase receipts, and run
+`python manage.py check --deploy --fail-level WARNING` with your production environment to
+review the security checks (the same command runs in `build.sh`).
 
 ---
 
