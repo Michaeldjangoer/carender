@@ -1843,3 +1843,45 @@ class PostTaskTests(MediaTestCase):
             build_post_image_preview.apply(args=[999999]).get(),
             "",
         )
+
+    def test_build_post_image_preview_missing_file_and_corrupt_upload_are_noop(self):
+        author = User.objects.create_user("preview-author", password="design-pass-123")
+        post = Post.objects.create(author=author, title="Preview edge cases")
+        missing = PostImage.objects.create(
+            post=post,
+            image=make_image("vanished.png"),
+            order=0,
+        )
+        missing.image.storage.delete(missing.image.name)
+        with self.assertLogs("posts.tasks", level="WARNING"):
+            self.assertEqual(
+                build_post_image_preview.apply(args=[missing.pk, 64]).get(),
+                "",
+            )
+
+        corrupt = PostImage.objects.create(
+            post=post,
+            image=SimpleUploadedFile(
+                "broken.png", b"this is not an image", content_type="image/png"
+            ),
+            order=1,
+        )
+        with self.assertLogs("posts.tasks", level="WARNING"):
+            self.assertEqual(
+                build_post_image_preview.apply(args=[corrupt.pk, 64]).get(),
+                "",
+            )
+
+    def test_build_post_image_preview_is_idempotent(self):
+        author = User.objects.create_user("repeat-author", password="design-pass-123")
+        post = Post.objects.create(author=author, title="Repeatable preview")
+        post_image = PostImage.objects.create(
+            post=post,
+            image=make_image("repeatable.png"),
+            order=0,
+        )
+        first = build_post_image_preview.apply(args=[post_image.pk, 64]).get()
+        second = build_post_image_preview.apply(args=[post_image.pk, 64]).get()
+        self.assertTrue(first)
+        self.assertEqual(first, second)
+        self.assertTrue(default_storage.exists(second))

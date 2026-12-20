@@ -251,6 +251,7 @@ class Order(models.Model):
     payment_reference = models.CharField(max_length=255, blank=True)
     payment_provider = models.CharField(max_length=40, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+    receipt_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

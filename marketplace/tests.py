@@ -665,6 +665,12 @@ class MarketplaceTaskTests(MediaTestCase):
         self.assertEqual(fresh_order.payment_status, Order.PaymentStatus.PENDING)
         self.assertEqual(paid_order.payment_status, Order.PaymentStatus.PAID)
 
+        self.assertEqual(cancel_stale_pending_orders.apply(args=[72]).get(), 0)
+        self.assertEqual(cancel_stale_pending_orders.apply(args=[0]).get(), 0)
+        self.assertEqual(cancel_stale_pending_orders.apply(args=[-12]).get(), 0)
+        fresh_order.refresh_from_db()
+        self.assertEqual(fresh_order.payment_status, Order.PaymentStatus.PENDING)
+
     @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
     )
@@ -693,6 +699,11 @@ class MarketplaceTaskTests(MediaTestCase):
         self.assertIn("Receipt course", receipt.subject)
         self.assertIn("Receipt course", receipt.body)
         self.assertIn(order.payment_reference, receipt.body)
+
+        self.assertFalse(send_purchase_receipt.apply(args=[order.pk]).get())
+        self.assertEqual(len(mail.outbox), 1)
+        order.refresh_from_db()
+        self.assertIsNotNone(order.receipt_sent_at)
 
     @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
