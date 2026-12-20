@@ -121,7 +121,10 @@ These are not required for the site to start, but production background tasks ne
    buyers can download.)
 5. Open **Seller dashboard → Create video course**, add a title, description, price and
    at least one video link, publish, and confirm the listing page renders.
-6. Optional check in **Shell**:
+6. Open **Profile → Edit profile**, add website/Instagram/ArtStation/Behance/LinkedIn links,
+   headline and resume text, save, then confirm the link buttons appear in the profile header,
+   recent projects appear on the overview, and the Resume tab renders.
+7. Optional check in **Shell**:
    `python manage.py check --deploy --fail-level WARNING` should report no issues.
 
 ## Common failures

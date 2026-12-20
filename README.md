@@ -18,20 +18,24 @@ keeps the app usable on slow or unstable connections.
 ## Features (Phases 1–2)
 
 - **Accounts & profiles** — register, log in, log out using Django's default `User` model plus a
-  `Profile` with display name, bio, headline, location, website, avatar, Markdown resume and an
-  optional PDF resume. Logged-in users edit only their own profile. Avatars accept
-  JPG/PNG/WebP/GIF up to 2 MB; PDF resumes must have a `.pdf` extension, a `%PDF-` header and be
-  up to 5 MB. Website links must start with `http://` or `https://`.
+  `Profile` with display name, bio, headline, location, avatar, Markdown resume, optional PDF
+  resume, and portfolio/social links (personal website, Instagram, ArtStation, Behance, LinkedIn).
+  Logged-in users edit only their own profile. Avatars accept JPG/PNG/WebP/GIF up to 2 MB; PDF
+  resumes must have a `.pdf` extension, a `%PDF-` header and be up to 5 MB. Website and social
+  links must start with `http://` or `https://` and appear as compact link buttons in the profile
+  header (also shown in the Resume tab).
 - **Profile sections/tabs** — automatically derived from the designer's content (no custom folder
   tables):
-  - **Overview** (`/u/<username>/`) — visual designs (3D renders, 2D renders, sketches).
+  - **Overview** (`/u/<username>/`) — up to three recent projects (with a View all link) above the
+    designer's visual designs (3D renders, 2D renders, sketches).
   - **Projects** (`/u/<username>/projects/`) — public projects (plus private projects for the owner).
   - **Articles** (`/u/<username>/articles/`) — Markdown articles and READMEs.
   - **Videos** (`/u/<username>/videos/`) — external video links.
   - **3D Files** (`/u/<username>/files/`) — downloadable 3D files and external 3D file links.
   - **Resume** (`/u/<username>/resume/`) — sanitized Markdown resume and PDF download link.
   Tabs show live counts, active state, and empty states (with owner shortcuts). Followers,
-  following and design stats stay in the profile header.
+  following, design and project stats stay in the profile header; profile project cards omit the
+  redundant owner line because every card already belongs to that designer.
 - **Projects** — a project is a public or private collection of mixed content owned by one
   designer. Create, view, edit and delete projects at `/projects/` and `/projects/<slug>/`.
   - Unique, stable slugs generated from the title (with `-2`, `-3` suffixes on collisions).
@@ -307,7 +311,7 @@ cdsm/
 | Model | Purpose |
 | --- | --- |
 | `auth.User` | Django's built-in user (username, email, password). |
-| `accounts.Profile` | One-to-one with `User`: `display_name`, `headline`, `bio`, `location`, `website`, `avatar`, `resume` (Markdown), `resume_file` (PDF). Created automatically. |
+| `accounts.Profile` | One-to-one with `User`: `display_name`, `headline`, `bio`, `location`, `website`, `instagram_url`, `artstation_url`, `behance_url`, `linkedin_url`, `avatar`, `resume` (Markdown), `resume_file` (PDF). Created automatically. |
 | `accounts.Follow` | `follower` → `following` unique pair, with a check constraint preventing self-follow. |
 | `projects.Project` | `owner`, `title`, unique `slug`, `summary`, `visibility` (`public`/`private`), timestamps. |
 | `posts.Post` | `author`, `kind`, optional `project` + `order_in_project`, `title`, `description`, Markdown `body`, optional `video_url`/`external_url` (http/https only), optional `project_file` (+ original filename), timestamps. |
@@ -434,13 +438,13 @@ Then visit <http://127.0.0.1:8000/admin/>.
 | `/projects/<slug>/edit/` | Edit own project | Owner only |
 | `/projects/<slug>/delete/` | Confirm/delete own project and its item files | Owner only |
 | `/projects/<slug>/add/` | Add an item to own project | Owner only |
-| `/u/<username>/` | Profile overview: visual designs + section tabs | Public |
+| `/u/<username>/` | Profile overview: recent projects + visual designs + section tabs | Public |
 | `/u/<username>/projects/` | Profile projects tab | Public (private only for owner) |
 | `/u/<username>/articles/` | Profile articles/READMEs tab | Public |
 | `/u/<username>/videos/` | Profile videos tab | Public |
 | `/u/<username>/files/` | Profile 3D files tab | Public |
 | `/u/<username>/resume/` | Profile resume tab (Markdown + PDF) | Public |
-| `/u/<username>/edit/` | Edit own profile, avatar, resume and PDF | Owner only |
+| `/u/<username>/edit/` | Edit own profile, social links, avatar, resume and PDF | Owner only |
 | `/u/<username>/follow/` | Toggle follow (POST; self-follow rejected) | Logged in |
 | `/login/` | Log in | Public |
 | `/register/` | Register | Public |
@@ -465,7 +469,7 @@ Then visit <http://127.0.0.1:8000/admin/>.
 python manage.py test
 ```
 
-Test count: **247 tests** cover registration, login/logout and safe `next` redirects; gallery
+Test count: **250 tests** cover registration, login/logout and safe `next` redirects; gallery
 listing, empty states, search, content-kind filters, combined filters, query escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
 (toggle, anonymous redirect, method restriction); project-file download headers; upload validation
@@ -505,7 +509,9 @@ non-HTTPS CSRF-origin, deploy-check and proxy-redirect-loop tests, and Celery mi
 and idempotency tests. Media-serving tests cover public post images, private-project image
 visibility/cache headers, public media allow-list prefixes, blocked unknown paths and that project
 files are never exposed by the media route; production tests also confirm production media serving
-is opt-in.
+is opt-in. Creator-profile tests cover saving and displaying the four social links on profile tabs,
+rejecting non-http(s) social URLs, and showing up to three visible recent projects on the overview
+while hiding private projects from non-owners.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once
