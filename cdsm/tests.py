@@ -139,6 +139,47 @@ class SettingsSplitTests(SimpleTestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("DJANGO_SECRET_KEY", result.stderr)
 
+    def test_production_rejects_wildcard_hosts_and_insecure_csrf_origins(self):
+        cases = [
+            ({"DJANGO_ALLOWED_HOSTS": "*"}, "DJANGO_ALLOWED_HOSTS"),
+            ({"DJANGO_ALLOWED_HOSTS": "example.com,*"}, "DJANGO_ALLOWED_HOSTS"),
+            (
+                {"DJANGO_CSRF_TRUSTED_ORIGINS": "http://example.com"},
+                "DJANGO_CSRF_TRUSTED_ORIGINS",
+            ),
+            (
+                {"DJANGO_CSRF_TRUSTED_ORIGINS": "example.com"},
+                "DJANGO_CSRF_TRUSTED_ORIGINS",
+            ),
+        ]
+        for overrides, expected in cases:
+            with self.subTest(overrides=overrides):
+                env = {**PRODUCTION_ENV, **overrides}
+                result = run_django_script(
+                    "import django; from django.conf import settings; "
+                    "print(settings.DEBUG)",
+                    env,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+
+    def test_production_deploy_check_passes_for_render_environment(self):
+        env = {
+            **PRODUCTION_ENV,
+            "DJANGO_ALLOWED_HOSTS": ".onrender.com,example.com",
+            "DJANGO_CSRF_TRUSTED_ORIGINS": (
+                "https://*.onrender.com,https://example.com"
+            ),
+        }
+        script = (
+            "import django; django.setup(); "
+            "from django.core.management import call_command; "
+            "call_command('check', deploy=True, fail_level='WARNING')"
+        )
+        result = run_django_script(script, env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no issues", result.stdout)
+
     def test_development_defaults_need_no_environment(self):
         script = (
             "import json, django; from django.conf import settings; "
@@ -277,6 +318,22 @@ class CachedSessionTests(TestCase):
             self.assertRedirects(response, reverse("gallery"))
             gallery = self.client.get(reverse("gallery"))
             self.assertContains(gallery, "Log out")
+
+
+class ProxySSLRedirectTests(TestCase):
+    @override_settings(
+        ALLOWED_HOSTS=["testserver"],
+        SECURE_SSL_REDIRECT=True,
+        SECURE_PROXY_SSL_HEADER=("HTTP_X_FORWARDED_PROTO", "https"),
+    )
+    def test_forwarded_proto_prevents_ssl_redirect_loop(self):
+        insecure = self.client.get(reverse("gallery"))
+        self.assertEqual(insecure.status_code, 301)
+        self.assertTrue(insecure["Location"].startswith("https://"))
+        secure = self.client.get(
+            reverse("gallery"), HTTP_X_FORWARDED_PROTO="https"
+        )
+        self.assertEqual(secure.status_code, 200)
 
 
 class RateLimitTests(TestCase):

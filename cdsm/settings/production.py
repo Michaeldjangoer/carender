@@ -8,6 +8,7 @@ Security is fail-closed here:
 """
 
 import os
+from urllib.parse import urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -31,14 +32,30 @@ if not ALLOWED_HOSTS:
         "DJANGO_ALLOWED_HOSTS must be set when using production settings."
     )
 
+if "*" in ALLOWED_HOSTS:
+    raise ImproperlyConfigured(
+        "DJANGO_ALLOWED_HOSTS must list explicit hostnames in production; "
+        "'*' is not allowed."
+    )
+
+for _origin in CSRF_TRUSTED_ORIGINS:
+    _parsed = urlparse(_origin)
+    if _parsed.scheme != "https" or not _parsed.netloc:
+        raise ImproperlyConfigured(
+            "DJANGO_CSRF_TRUSTED_ORIGINS entries must be absolute https:// "
+            f"origins in production (invalid: {_origin!r})."
+        )
+
 if not DATABASE_URL:
     raise ImproperlyConfigured(
         "DATABASE_URL must be set when using production settings "
         "(for example a PostgreSQL connection string)."
     )
 
-# Behind a TLS-terminating proxy (e.g. Render). Only trust this header when the
-# proxy strips client-supplied values before forwarding requests.
+# Render terminates TLS and forwards X-Forwarded-Proto: https. Trusting it
+# here lets Django see the original HTTPS request so SECURE_SSL_REDIRECT does
+# not loop and secure cookies work. The proxy must strip client-supplied
+# values for this header (Render does).
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)

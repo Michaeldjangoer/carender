@@ -31,8 +31,9 @@ services:
         value: "https://*.onrender.com"
       - key: PYTHON_VERSION
         value: "3.13.7"
-      # Render terminates TLS and proxies requests, so trust its X-Forwarded-For
-      # for per-client rate limiting (login/register/purchase/upload).
+      # Render terminates TLS and proxies requests with X-Forwarded-Proto and
+      # X-Forwarded-For. Production trusts X-Forwarded-Proto for HTTPS/cookies
+      # (avoiding redirect loops) and this flag scopes rate limits per client.
       - key: RATE_LIMIT_TRUST_X_FORWARDED_FOR
         value: "true"
       # REQUIRED: PostgreSQL connection string (or explicit sqlite:/// path on a
