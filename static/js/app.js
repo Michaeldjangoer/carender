@@ -195,6 +195,49 @@
     });
   }
 
+  /* ------------------------------------------------------------------
+     Scroll reveal: only elements below the fold are opted in, so
+     above-the-fold content never flashes. Skipped entirely when the
+     visitor prefers reduced motion.
+     ------------------------------------------------------------------ */
+  function initReveal() {
+    if (!("IntersectionObserver" in window)) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    var selector = [
+      ".post-card",
+      ".product-card",
+      ".project-card",
+      ".panel",
+      ".auth-card",
+      ".empty-state",
+      ".gallery-tools",
+      ".seller-listing",
+      ".pagination"
+    ].join(",");
+
+    var nodes = Array.prototype.slice.call(document.querySelectorAll(selector));
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        var el = entry.target;
+        observer.unobserve(el);
+        el.classList.add("is-revealed");
+        window.setTimeout(function () {
+          el.classList.remove("reveal", "is-revealed");
+          el.style.transitionDelay = "";
+        }, 700);
+      });
+    }, { threshold: 0.08 });
+
+    nodes.forEach(function (el, index) {
+      if (el.getBoundingClientRect().top < window.innerHeight * 0.92) return;
+      el.style.transitionDelay = (index % 6) * 45 + "ms";
+      el.classList.add("reveal");
+      observer.observe(el);
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     Array.prototype.forEach.call(document.querySelectorAll("[data-carousel]"), initCarousel);
     initImagePicker(
@@ -211,5 +254,6 @@
     );
     initMessages();
     initKindFields();
+    initReveal();
   });
 })();
