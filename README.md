@@ -465,7 +465,7 @@ Then visit <http://127.0.0.1:8000/admin/>.
 python manage.py test
 ```
 
-Test count: **241 tests** cover registration, login/logout and safe `next` redirects; gallery
+Test count: **247 tests** cover registration, login/logout and safe `next` redirects; gallery
 listing, empty states, search, content-kind filters, combined filters, query escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
 (toggle, anonymous redirect, method restriction); project-file download headers; upload validation
@@ -502,7 +502,10 @@ folder; the custom test runner clears the cache before every test so cached page
 between tests. The hardening pass adds protected-cover visibility tests (anonymous/other 404,
 owner-only stream, template URLs), like/comment/follow rate-limit tests, production wildcard-host,
 non-HTTPS CSRF-origin, deploy-check and proxy-redirect-loop tests, and Celery missing/corrupt-file
-and idempotency tests.
+and idempotency tests. Media-serving tests cover public post images, private-project image
+visibility/cache headers, public media allow-list prefixes, blocked unknown paths and that project
+files are never exposed by the media route; production tests also confirm production media serving
+is opt-in.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once
@@ -589,6 +592,7 @@ production. Production refuses to start without a unique `DJANGO_SECRET_KEY` (50
 | --- | --- | --- |
 | `DJANGO_MEDIA_ROOT` | `./media` | Where uploaded images, project files and resumes are stored. |
 | `DJANGO_MEDIA_URL` | `media/` | Public base URL for uploaded media. |
+| `DJANGO_SERVE_MEDIA` | `1` (dev); `0` (production) | Serve uploaded media through Django's media route (allow-listed, permission-checked; project files stay behind download endpoints). `render.yaml` sets `DJANGO_SERVE_MEDIA=true` for a single Render web service. |
 | `DJANGO_MEDIA_STORAGE_BACKEND` | `django.core.files.storage.FileSystemStorage` | Storage backend for all media; point at an object-storage backend without changing upload code. |
 | `DJANGO_MEDIA_STORAGE_OPTIONS` | `{}` | JSON options passed to the media storage backend. |
 | `MARKETPLACE_COMMISSION_RATE` | `0.01` | Decimal fraction kept by the platform (0.01 = 1%). Orders snapshot the rate and fee. |
@@ -614,6 +618,8 @@ local fallback. The same migrations and composite/descending indexes work on bot
 
 ## Deploying to Render.com
 
+See `DEPLOY.md` for the exact Render setup runbook.
+
 The repo is ready for Render:
 
 1. Push the project to GitHub.
@@ -621,7 +627,9 @@ The repo is ready for Render:
    secret key, installs dependencies (`redis` and `celery` are in `requirements.txt`), runs
    `collectstatic` and `migrate`, and starts Gunicorn using production settings
    (`wsgi.py` defaults to `cdsm.settings.production`, and `DJANGO_DEBUG=0` selects it for
-   management commands).
+   management commands). The blueprint targets `cdsm.onrender.com` and enables
+   `DJANGO_SERVE_MEDIA=true`; if Render assigns a different hostname, update
+   `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` to that exact hostname.
 3. **Required:** create a Render **PostgreSQL** instance and set `DATABASE_URL` to its connection
    string on the service (the blueprint exposes `DATABASE_URL` as a manually supplied value). The
    production settings refuse to start without it.
@@ -659,15 +667,17 @@ media and any local `db.sqlite3` disappear whenever the service redeploys or res
   `DJANGO_MEDIA_ROOT=/var/data/media`, or point `DJANGO_MEDIA_STORAGE_BACKEND` and
   `DJANGO_MEDIA_STORAGE_OPTIONS` at an object-storage backend.
 
-In production Django does not serve `/media/` itself by default; configure your web server or
-object storage to serve uploaded files, and keep private-project files protected at that layer
-too. Uploaded `.glb`/`.gltf` previews are streamed through the protected `/post/<id>/model/` view,
-and private-project post covers (cards, profiles, projects, 3D gallery and marketplace listings)
-are streamed through the visibility-checked `/post/<id>/cover/` endpoint; public covers keep
-loading their direct media URLs. Post detail images still use media URLs and should stay protected
-at the media layer when private projects are in use. `collectstatic` copies and (with
-Manifest/compressed storage) compresses the vendored Three.js files alongside the rest of
-`static/`.
+In production Django serves `/media/` only when `DJANGO_SERVE_MEDIA=true` (set by `render.yaml`
+for a single Render web service); leave it off when object storage/CDN serves media directly. The
+media route is allow-listed to avatars, resumes, marketplace covers and post images. Post images
+are visibility-checked per request (private-project images return 404 to non-owners and are
+sent `Cache-Control: private, no-store`). Project files are never exposed by the media route:
+downloads stay behind `/post/<id>/download/` and `.glb`/`.gltf` previews stay behind
+`/post/<id>/model/` (visibility/purchase-checked), and private-project post covers continue to
+stream through `/post/<id>/cover/`. For higher traffic, point `DJANGO_MEDIA_STORAGE_BACKEND` /
+`DJANGO_MEDIA_STORAGE_OPTIONS` at object storage and disable `DJANGO_SERVE_MEDIA`. `collectstatic`
+copies and (with Manifest/compressed storage) compresses the vendored Three.js files alongside the
+rest of `static/`.
 
 The production settings module always enforces `DEBUG=False`, HTTPS redirect
 (`DJANGO_SECURE_SSL_REDIRECT`), `Secure` + `HttpOnly` + `SameSite=Lax` session/CSRF cookies,
