@@ -44,6 +44,30 @@ class Profile(models.Model):
         blank=True,
         validators=[HTTP_URL_VALIDATOR],
     )
+    instagram_url = models.URLField(
+        max_length=200,
+        blank=True,
+        validators=[HTTP_URL_VALIDATOR],
+        help_text="Instagram profile URL, e.g. https://instagram.com/yourname.",
+    )
+    artstation_url = models.URLField(
+        max_length=200,
+        blank=True,
+        validators=[HTTP_URL_VALIDATOR],
+        help_text="ArtStation profile URL.",
+    )
+    behance_url = models.URLField(
+        max_length=200,
+        blank=True,
+        validators=[HTTP_URL_VALIDATOR],
+        help_text="Behance profile URL.",
+    )
+    linkedin_url = models.URLField(
+        max_length=200,
+        blank=True,
+        validators=[HTTP_URL_VALIDATOR],
+        help_text="LinkedIn profile URL.",
+    )
     avatar = models.ImageField(upload_to=avatar_upload_path, blank=True)
     resume = models.TextField(
         blank=True,

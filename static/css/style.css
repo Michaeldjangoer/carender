@@ -427,6 +427,19 @@ p {
   font-size: 1.35rem;
 }
 
+.section-link {
+  color: #b7c4ff;
+  font-size: 0.88rem;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.section-link:hover {
+  color: #fff;
+  text-decoration: underline;
+}
+
 .count-pill {
   padding: 6px 14px;
   border-radius: 999px;
@@ -977,6 +990,18 @@ p {
 
 .form-group {
   margin-bottom: 18px;
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+@media (max-width: 640px) {
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .form-group > label:not(.file-drop) {
@@ -1675,6 +1700,10 @@ textarea.field-input {
   gap: clamp(14px, 1.8vw, 22px);
 }
 
+.profile-project-grid {
+  margin-bottom: clamp(24px, 3.2vw, 36px);
+}
+
 .project-card {
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -2060,29 +2089,38 @@ textarea.field-input {
   overflow-wrap: anywhere;
 }
 
-.profile-website {
-  margin: 8px 0 0;
-  font-size: 0.88rem;
+.profile-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 
-.profile-website a {
+.profile-link {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #b7c4ff;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #c9d4ff;
+  font-size: 0.82rem;
+  font-weight: 600;
   text-decoration: none;
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  transition: background 0.2s var(--ease-soft), color 0.2s var(--ease-soft),
+    border-color 0.2s var(--ease-soft);
 }
 
-.profile-website a:hover {
+.profile-link:hover {
   color: #fff;
-  text-decoration: underline;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.3);
 }
 
-.profile-website svg {
-  width: 15px;
-  height: 15px;
+.profile-link svg {
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
 }
 

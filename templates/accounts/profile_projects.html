@@ -13,7 +13,7 @@
   {% if page_obj.object_list %}
     <div class="project-grid">
       {% for project in page_obj %}
-        {% include "projects/_project_card.html" with project=project %}
+        {% include "projects/_project_card.html" with project=project hide_owner=True %}
       {% endfor %}
     </div>
     {% include "partials/pagination.html" %}

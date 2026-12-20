@@ -144,21 +144,8 @@ def _render_post_section(request, username, section, kinds, template):
     return render(request, template, context)
 
 
-def profile(request, username):
-    """Overview tab: the designer's visual work (3D/2D renders, sketches)."""
-    return _render_post_section(
-        request,
-        username,
-        "overview",
-        VISUAL_KINDS,
-        "accounts/profile.html",
-    )
-
-
-def profile_projects(request, username):
-    profile_user = _get_profile_user(username)
-    context = _profile_context(request, profile_user, "projects")
-    projects = (
+def _profile_projects_queryset(request, profile_user):
+    return (
         visible_projects(request.user, Project.objects.filter(owner=profile_user))
         .select_related("owner", "owner__profile")
         .prefetch_related(
@@ -171,6 +158,26 @@ def profile_projects(request, username):
         )
         .order_by("-created_at")
     )
+
+
+def profile(request, username):
+    """Overview tab: projects plus the designer's visual work."""
+    profile_user = _get_profile_user(username)
+    context = _profile_context(request, profile_user, "overview")
+    posts = _profile_posts_queryset(request, profile_user, VISUAL_KINDS)
+    paginator = Paginator(posts, POSTS_PER_PAGE)
+    context["page_obj"] = paginator.get_page(request.GET.get("page"))
+    context["total_posts"] = paginator.count
+    context["featured_projects"] = _profile_projects_queryset(
+        request, profile_user
+    )[:3]
+    return render(request, "accounts/profile.html", context)
+
+
+def profile_projects(request, username):
+    profile_user = _get_profile_user(username)
+    context = _profile_context(request, profile_user, "projects")
+    projects = _profile_projects_queryset(request, profile_user)
     paginator = Paginator(projects, POSTS_PER_PAGE)
     context["page_obj"] = paginator.get_page(request.GET.get("page"))
     context["total_projects"] = paginator.count

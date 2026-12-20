@@ -113,6 +113,10 @@ class ProfileForm(forms.ModelForm):
             "bio",
             "location",
             "website",
+            "instagram_url",
+            "artstation_url",
+            "behance_url",
+            "linkedin_url",
             "avatar",
             "resume",
             "resume_file",
@@ -124,19 +128,31 @@ class ProfileForm(forms.ModelForm):
             "bio",
             "location",
             "website",
+            "instagram_url",
+            "artstation_url",
+            "behance_url",
+            "linkedin_url",
             "resume",
             "resume_file",
         ]
         labels = {
             "headline": "Headline",
             "location": "Location",
-            "website": "Website or portfolio",
+            "website": "Personal website / portfolio",
+            "instagram_url": "Instagram",
+            "artstation_url": "ArtStation",
+            "behance_url": "Behance",
+            "linkedin_url": "LinkedIn",
             "resume": "Resume (Markdown)",
         }
         help_texts = {
             "headline": "A short line under your name, e.g. Concept car designer & 3D artist.",
             "location": "City or country — optional.",
-            "website": "Portfolio, ArtStation, Behance or LinkedIn. Must start with http:// or https://.",
+            "website": "Personal site or portfolio. Must start with http:// or https://.",
+            "instagram_url": "Full profile link, e.g. https://instagram.com/yourname.",
+            "artstation_url": "Full profile link, e.g. https://www.artstation.com/yourname.",
+            "behance_url": "Full profile link, e.g. https://www.behance.net/yourname.",
+            "linkedin_url": "Full profile link, e.g. https://www.linkedin.com/in/yourname.",
             "resume": "Write your experience, skills and contact in Markdown: headings, lists, links and bold text are supported.",
         }
         widgets = {
@@ -177,6 +193,38 @@ class ProfileForm(forms.ModelForm):
                     "inputmode": "url",
                 }
             ),
+            "instagram_url": forms.URLInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "maxlength": 200,
+                    "placeholder": "https://instagram.com/yourname",
+                    "inputmode": "url",
+                }
+            ),
+            "artstation_url": forms.URLInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "maxlength": 200,
+                    "placeholder": "https://www.artstation.com/yourname",
+                    "inputmode": "url",
+                }
+            ),
+            "behance_url": forms.URLInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "maxlength": 200,
+                    "placeholder": "https://www.behance.net/yourname",
+                    "inputmode": "url",
+                }
+            ),
+            "linkedin_url": forms.URLInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "maxlength": 200,
+                    "placeholder": "https://www.linkedin.com/in/yourname",
+                    "inputmode": "url",
+                }
+            ),
             "resume": forms.Textarea(
                 attrs={
                     "class": INPUT_CLASS,
@@ -204,14 +252,28 @@ class ProfileForm(forms.ModelForm):
             raise ValidationError(f"Avatars must be {limit_mb} MB or smaller.")
         return avatar
 
-    def clean_website(self):
-        website = (self.cleaned_data.get("website") or "").strip()
-        if not website:
-            return ""
-        parsed = urlsplit(website)
-        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
-            raise ValidationError("Enter a valid URL starting with http:// or https://.")
-        return website
+    def clean(self):
+        cleaned = super().clean()
+        for field_name in (
+            "website",
+            "instagram_url",
+            "artstation_url",
+            "behance_url",
+            "linkedin_url",
+        ):
+            value = (cleaned.get(field_name) or "").strip()
+            if not value:
+                cleaned[field_name] = ""
+                continue
+            parsed = urlsplit(value)
+            if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+                self.add_error(
+                    field_name,
+                    "Enter a valid URL starting with http:// or https://.",
+                )
+            else:
+                cleaned[field_name] = value
+        return cleaned
 
     def clean_resume_file(self):
         resume_file = self.cleaned_data.get("resume_file")

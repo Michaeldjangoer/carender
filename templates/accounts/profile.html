@@ -5,6 +5,18 @@
 {% block content %}
   {% include "accounts/_profile_header.html" %}
 
+  {% if featured_projects %}
+    <div class="section-head">
+      <h2>Projects by {{ profile_user.profile.name }}</h2>
+      <a class="section-link" href="{% url 'profile_projects' username=profile_user.username %}">View all{% if projects_count %} ({{ projects_count }}){% endif %}</a>
+    </div>
+    <div class="project-grid profile-project-grid">
+      {% for project in featured_projects %}
+        {% include "projects/_project_card.html" with project=project hide_owner=True %}
+      {% endfor %}
+    </div>
+  {% endif %}
+
   <div class="section-head">
     <h2>Designs by {{ profile_user.profile.name }}</h2>
     {% if total_posts %}<span class="count-pill">{{ total_posts }} design{{ total_posts|pluralize }}</span>{% endif %}

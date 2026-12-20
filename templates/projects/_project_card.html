@@ -31,10 +31,12 @@
     <h3 class="project-card-title">
       <a href="{{ project.get_absolute_url }}">{{ project.title }}</a>
     </h3>
-    <p class="project-card-owner">
-      <a href="{% url 'profile' username=project.owner.username %}">{{ project.owner.profile.name }}</a>
-      <span class="muted">@{{ project.owner.username }}</span>
-    </p>
+    {% if not hide_owner %}
+      <p class="project-card-owner">
+        <a href="{% url 'profile' username=project.owner.username %}">{{ project.owner.profile.name }}</a>
+        <span class="muted">@{{ project.owner.username }}</span>
+      </p>
+    {% endif %}
     {% if project.summary %}
       <p class="project-card-summary">{{ project.summary|truncatechars:150 }}</p>
     {% endif %}

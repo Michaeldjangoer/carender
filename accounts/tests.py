@@ -415,10 +415,15 @@ class ProfileEditTests(TestCase):
             "id_headline",
             "id_location",
             "id_website",
+            "id_instagram_url",
+            "id_artstation_url",
+            "id_behance_url",
+            "id_linkedin_url",
             "id_resume",
             "id_resume_file",
         ):
             self.assertContains(response, f'id="{field_id}"')
+        self.assertContains(response, "Portfolio &amp; social links")
         self.assertContains(response, "Resume PDF")
         self.assertContains(response, "Choose PDF")
 
@@ -481,6 +486,70 @@ class ProfileEditTests(TestCase):
                 self.assertContains(response, "valid URL")
                 self.maya.profile.refresh_from_db()
                 self.assertEqual(self.maya.profile.website, "")
+
+    def test_update_social_links_and_show_them_on_profile(self):
+        self.client.force_login(self.maya)
+        response = self.client.post(
+            self.edit_url(),
+            {
+                "display_name": "Maya Designs",
+                "website": "https://maya.example/portfolio",
+                "instagram_url": "https://instagram.com/mayadesigns",
+                "artstation_url": "https://www.artstation.com/mayadesigns",
+                "behance_url": "https://www.behance.net/mayadesigns",
+                "linkedin_url": "https://www.linkedin.com/in/mayadesigns",
+            },
+        )
+        self.assertRedirects(response, reverse("profile", args=["maya"]))
+        self.maya.profile.refresh_from_db()
+        expected = {
+            "website": "https://maya.example/portfolio",
+            "instagram_url": "https://instagram.com/mayadesigns",
+            "artstation_url": "https://www.artstation.com/mayadesigns",
+            "behance_url": "https://www.behance.net/mayadesigns",
+            "linkedin_url": "https://www.linkedin.com/in/mayadesigns",
+        }
+        for field_name, value in expected.items():
+            self.assertEqual(getattr(self.maya.profile, field_name), value)
+
+        profile = self.client.get(reverse("profile", args=["maya"]))
+        self.assertContains(profile, 'class="profile-links"')
+        for field_name, label in (
+            ("website", "Website"),
+            ("instagram_url", "Instagram"),
+            ("artstation_url", "ArtStation"),
+            ("behance_url", "Behance"),
+            ("linkedin_url", "LinkedIn"),
+        ):
+            self.assertContains(profile, f'href="{expected[field_name]}"')
+            self.assertContains(profile, label)
+        self.assertContains(profile, 'rel="noopener noreferrer"')
+
+        # Links stay visible on every profile tab via the shared header.
+        projects_tab = self.client.get(reverse("profile_projects", args=["maya"]))
+        self.assertContains(
+            projects_tab, 'href="https://www.artstation.com/mayadesigns"'
+        )
+
+    def test_social_links_require_http_or_https(self):
+        self.client.force_login(self.maya)
+        fields = (
+            "instagram_url",
+            "artstation_url",
+            "behance_url",
+            "linkedin_url",
+        )
+        for field_name in fields:
+            for bad in ("ftp://maya.example", "javascript:alert(1)"):
+                with self.subTest(field=field_name, url=bad):
+                    response = self.client.post(
+                        self.edit_url(),
+                        {"display_name": "Maya Designs", field_name: bad},
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertContains(response, "valid URL")
+                    self.maya.profile.refresh_from_db()
+                    self.assertEqual(getattr(self.maya.profile, field_name), "")
 
     def test_headline_over_max_length_rejected(self):
         self.client.force_login(self.maya)
@@ -677,6 +746,42 @@ class ProfileTabsTests(TestCase):
         self.assertEqual(response.context["articles_count"], 2)
         self.assertEqual(response.context["videos_count"], 1)
         self.assertEqual(response.context["files_count"], 1)
+
+    def test_overview_shows_recent_visible_projects(self):
+        anon = self.client.get(reverse("profile", args=["maya"]))
+        self.assertContains(anon, "Projects by Maya Designs")
+        self.assertContains(anon, "Public Build")
+        self.assertNotContains(anon, "Secret Build")
+        self.assertContains(anon, "View all (1)")
+        self.assertEqual(
+            [project.title for project in anon.context["featured_projects"]],
+            ["Public Build"],
+        )
+
+        self.client.force_login(self.reza)
+        other = self.client.get(reverse("profile", args=["maya"]))
+        self.assertContains(other, "Public Build")
+        self.assertNotContains(other, "Secret Build")
+
+        self.client.force_login(self.maya)
+        owner = self.client.get(reverse("profile", args=["maya"]))
+        self.assertEqual(
+            {project.title for project in owner.context["featured_projects"]},
+            {"Public Build", "Secret Build"},
+        )
+        self.assertContains(owner, "Secret Build")
+        self.assertContains(owner, "Private")
+
+        for index in range(3):
+            Project.objects.create(
+                owner=self.maya,
+                title=f"Extra project {index}",
+                visibility="public",
+            )
+        many = self.client.get(reverse("profile", args=["maya"]))
+        self.assertEqual(many.context["projects_count"], 5)
+        self.assertEqual(len(many.context["featured_projects"]), 3)
+        self.assertContains(many, "View all (5)")
 
     def test_projects_tab_public_and_private_visibility(self):
         url = reverse("profile_projects", args=["maya"])

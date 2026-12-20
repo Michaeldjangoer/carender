@@ -43,7 +43,19 @@
         {% include "partials/field.html" with field=form.headline %}
         {% include "partials/field.html" with field=form.bio %}
         {% include "partials/field.html" with field=form.location %}
+
+        <div class="form-section-head">
+          <h2>Portfolio &amp; social links</h2>
+          <p class="muted">Optional links shown as buttons on your public profile.</p>
+        </div>
+
         {% include "partials/field.html" with field=form.website %}
+        <div class="form-grid-2">
+          {% include "partials/field.html" with field=form.instagram_url %}
+          {% include "partials/field.html" with field=form.artstation_url %}
+          {% include "partials/field.html" with field=form.behance_url %}
+          {% include "partials/field.html" with field=form.linkedin_url %}
+        </div>
 
         <div class="form-section-head">
           <h2>Resume</h2>
