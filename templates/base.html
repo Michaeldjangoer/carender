@@ -10,6 +10,12 @@
   {% block extra_head %}{% endblock %}
 </head>
 <body>
+  <div class="ambient" aria-hidden="true" data-ambient>
+    <span class="ambient-orb ambient-orb--a"></span>
+    <span class="ambient-orb ambient-orb--b"></span>
+    <span class="ambient-orb ambient-orb--c"></span>
+  </div>
+
   <header class="site-header">
     <nav class="nav glass" aria-label="Main navigation">
       <a class="brand" href="{% url 'gallery' %}">

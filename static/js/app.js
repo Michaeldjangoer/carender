@@ -238,6 +238,64 @@
     });
   }
 
+  /* ------------------------------------------------------------------
+     Ambient background: gently parallax the background orbs toward the
+     pointer. Desktop fine pointers only; skipped for reduced motion,
+     coarse pointers and data-saver connections. Values are lerped in a
+     single requestAnimationFrame loop, so there is no work at rest.
+     ------------------------------------------------------------------ */
+  function initAmbient() {
+    var layer = document.querySelector("[data-ambient]");
+    if (!layer || !window.matchMedia) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    var connection = navigator.connection;
+    if (connection && connection.saveData) return;
+
+    var targetX = 0;
+    var targetY = 0;
+    var currentX = 0;
+    var currentY = 0;
+    var frame = 0;
+
+    layer.classList.add("is-reactive");
+
+    function tick() {
+      frame = 0;
+      currentX += (targetX - currentX) * 0.08;
+      currentY += (targetY - currentY) * 0.08;
+      layer.style.setProperty("--mx", currentX.toFixed(3));
+      layer.style.setProperty("--my", currentY.toFixed(3));
+      if (Math.abs(targetX - currentX) > 0.002 || Math.abs(targetY - currentY) > 0.002) {
+        frame = window.requestAnimationFrame(tick);
+      }
+    }
+
+    function schedule() {
+      if (!frame) frame = window.requestAnimationFrame(tick);
+    }
+
+    function aim(clientX, clientY) {
+      targetX = Math.max(-1, Math.min(1, (clientX / window.innerWidth) * 2 - 1));
+      targetY = Math.max(-1, Math.min(1, (clientY / window.innerHeight) * 2 - 1));
+      schedule();
+    }
+
+    function reset() {
+      targetX = 0;
+      targetY = 0;
+      schedule();
+    }
+
+    window.addEventListener("pointermove", function (event) {
+      if (event.pointerType && event.pointerType !== "mouse" && event.pointerType !== "pen") return;
+      aim(event.clientX, event.clientY);
+    }, { passive: true });
+
+    document.addEventListener("mouseleave", reset);
+    window.addEventListener("blur", reset);
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     Array.prototype.forEach.call(document.querySelectorAll("[data-carousel]"), initCarousel);
     initImagePicker(
@@ -255,5 +313,6 @@
     initMessages();
     initKindFields();
     initReveal();
+    initAmbient();
   });
 })();

@@ -42,7 +42,6 @@
 html {
   -webkit-text-size-adjust: 100%;
   scroll-behavior: smooth;
-  background-color: #080d24;
 }
 
 body {
@@ -184,7 +183,7 @@ p {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
@@ -195,7 +194,7 @@ p {
   justify-content: center;
   gap: 7px;
   min-height: 40px;
-  padding: 9px 15px;
+  padding: 9px 14px;
   border-radius: 999px;
   text-decoration: none;
   font-weight: 600;
@@ -1169,6 +1168,25 @@ textarea.field-input {
   }
 }
 
+@media (max-width: 1020px) {
+  .nav-links {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav-links::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-link,
+  .nav-logout-form {
+    flex-shrink: 0;
+  }
+}
+
 @media (max-width: 720px) {
   .site-header {
     padding-top: 10px;
@@ -1259,7 +1277,7 @@ textarea.field-input {
   }
 
   .hero-actions .btn {
-    flex: 1 1 100%;
+    flex: 1 1 auto;
   }
 }
 
@@ -3138,5 +3156,78 @@ textarea.field-input {
   .reveal {
     opacity: 1 !important;
     transform: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   UI polish: ambient background orbs
+   Slow drift is pure CSS. Pointer parallax is opt-in from app.js (fine
+   pointers only) through --mx / --my custom properties.
+   -------------------------------------------------------------------------- */
+
+.ambient {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.ambient-orb {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  translate: calc(var(--mx, 0) * 26px) calc(var(--my, 0) * 26px);
+  animation: ambient-drift 30s ease-in-out infinite alternate;
+}
+
+.ambient.is-reactive .ambient-orb {
+  will-change: transform, translate;
+}
+
+.ambient-orb--a {
+  top: -20vmax;
+  left: -14vmax;
+  width: 54vmax;
+  height: 54vmax;
+  background: radial-gradient(circle at 50% 50%, rgba(124, 108, 255, 0.5), rgba(124, 108, 255, 0) 68%);
+  animation-duration: 26s;
+}
+
+.ambient-orb--b {
+  top: -10vmax;
+  right: -18vmax;
+  width: 48vmax;
+  height: 48vmax;
+  background: radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.4), rgba(56, 189, 248, 0) 68%);
+  animation-duration: 32s;
+  animation-delay: -8s;
+}
+
+.ambient-orb--c {
+  bottom: -24vmax;
+  left: 18%;
+  width: 52vmax;
+  height: 52vmax;
+  background: radial-gradient(circle at 50% 50%, rgba(251, 113, 133, 0.28), rgba(251, 113, 133, 0) 68%);
+  animation-duration: 38s;
+  animation-delay: -16s;
+}
+
+@keyframes ambient-drift {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(5vw, 4vh, 0) scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-orb {
+    animation: none !important;
+    translate: none;
+    will-change: auto;
   }
 }

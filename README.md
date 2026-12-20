@@ -668,12 +668,20 @@ production environment to review the security checks.
 - **Liquid Glass** is implemented in `static/css/style.css`: layered radial-gradient background,
   translucent panels with `backdrop-filter: blur(20px) saturate(150%)`, 1px light borders, inner
   top highlight, soft deep shadows and pill-shaped controls. A `@supports not` fallback swaps the
-  translucency for solid panels on browsers without `backdrop-filter`.
+  translucency for solid panels on browsers without `backdrop-filter`. Three slow CSS-drifting
+  ambient orbs sit behind the page (skipped in print) and gently follow the pointer on fine-pointer
+  desktops via CSS custom properties updated in `static/js/app.js` (never on coarse pointers or
+  data-saver connections).
 - **Icons** are inline SVG (no icon font).
 - **Typography** uses the operating system's UI font, so no font files are downloaded.
+- **Motion**: hover/press transitions use shared easing tokens, above-the-fold page heads fade up on
+  load, and below-the-fold cards/panels are revealed with `IntersectionObserver` so nothing flashes
+  before JS runs. On narrow screens the nav links become a single horizontally scrollable row
+  instead of wrapping, and hover lifts are disabled on touch devices.
 - **Accessibility**: visible `:focus-visible` rings, labelled controls, `aria-pressed` on the like
   button, `aria-current="page"` on active tabs/links, `aria-live` on the image counter and messages,
-  keyboard arrows on the image carousel, and `prefers-reduced-motion` disables transitions.
+  keyboard arrows on the image carousel, and `prefers-reduced-motion` disables transitions,
+  animations, scroll reveals and pointer-parallax.
 - **Security**: server-side ownership/visibility checks on every mutation and detail/download/like/
   comment route; CSRF protection on all POST forms; autoescaping plus `nh3` Markdown sanitization;
   strict `http/https` URL validation; upload extension/size/content checks; private projects return
