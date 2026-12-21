@@ -2,8 +2,7 @@
 
 Security is fail-closed here:
 - DEBUG is always False, even if DJANGO_DEBUG=1 is present in the environment.
-- A strong DJANGO_SECRET_KEY, non-empty DJANGO_ALLOWED_HOSTS and DATABASE_URL
-  are required from the environment.
+- A strong SECRET_KEY, explicit ALLOWED_HOSTS and DATABASE_URL are required.
 - HTTPS redirect, secure cookies and HSTS headers are enabled.
 """
 
@@ -17,32 +16,51 @@ from cdsm.config import env_bool, env_int, env_list
 
 DEBUG = False
 
+if not SECRET_KEY:
+    raise ImproperlyConfigured(
+        "SECRET_KEY environment variable must be set when using production "
+        "settings. Add SECRET_KEY in the Render Environment tab "
+        "(or generate one with Django's get_random_secret_key())."
+    )
+
 if (
-    not SECRET_KEY
+    SECRET_KEY.startswith("django-insecure-")
     or SECRET_KEY.startswith("dev-only")
     or len(SECRET_KEY) < 50
+    or len(set(SECRET_KEY)) < 5
 ):
     raise ImproperlyConfigured(
-        "DJANGO_SECRET_KEY must be set to a unique value of at least 50 characters "
-        "when using production settings."
+        "SECRET_KEY must be a unique random value of at least 50 characters, "
+        "must contain at least 5 distinct characters, and must not start "
+        "with 'django-insecure-' or 'dev-only'."
     )
 
 if not ALLOWED_HOSTS:
     raise ImproperlyConfigured(
-        "DJANGO_ALLOWED_HOSTS must be set when using production settings."
+        "ALLOWED_HOSTS environment variable must be set when using production "
+        "settings (comma-separated hostnames, no scheme)."
     )
 
 if "*" in ALLOWED_HOSTS:
     raise ImproperlyConfigured(
-        "DJANGO_ALLOWED_HOSTS must list explicit hostnames in production; "
+        "ALLOWED_HOSTS must list explicit hostnames in production; "
         "'*' is not allowed."
     )
+
+# Always accept Render's service hostnames in production, plus the exact
+# hostname Render injects. Custom domains should be listed in ALLOWED_HOSTS.
+for _render_host in (
+    ".onrender.com",
+    os.environ.get("RENDER_EXTERNAL_HOSTNAME", "").strip(),
+):
+    if _render_host and _render_host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_render_host)
 
 for _origin in CSRF_TRUSTED_ORIGINS:
     _parsed = urlparse(_origin)
     if _parsed.scheme != "https" or not _parsed.netloc:
         raise ImproperlyConfigured(
-            "DJANGO_CSRF_TRUSTED_ORIGINS entries must be absolute https:// "
+            "CSRF_TRUSTED_ORIGINS entries must be absolute https:// "
             f"origins in production (invalid: {_origin!r})."
         )
 
@@ -96,4 +114,4 @@ EMAIL_BACKEND = os.environ.get(
 RATE_LIMIT_ENABLED = env_bool("RATE_LIMIT_ENABLED", True)
 
 # Optional secret rotation keys and trusted origins are read from env by base.
-SECRET_KEY_FALLBACKS = env_list("DJANGO_SECRET_KEY_FALLBACKS", SECRET_KEY_FALLBACKS)
+SECRET_KEY_FALLBACKS = env_list("SECRET_KEY_FALLBACKS", SECRET_KEY_FALLBACKS)

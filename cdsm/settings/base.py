@@ -17,6 +17,7 @@ from celery.schedules import crontab
 from cdsm.config import (
     database_config,
     env_bool,
+    env_debug,
     env_float,
     env_int,
     env_list,
@@ -28,17 +29,42 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 # Core
 # ---------------------------------------------------------------------------
 
-# Development supplies a local fallback; production requires this from the
-# environment (see cdsm/settings/production.py).
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
-SECRET_KEY_FALLBACKS = env_list("DJANGO_SECRET_KEY_FALLBACKS")
+# Secrets are read only from unprefixed environment variables so they match
+# Render's dashboard names. Production validates the value below.
+SECRET_KEY = os.environ.get("SECRET_KEY", "").strip()
+SECRET_KEY_FALLBACKS = env_list("SECRET_KEY_FALLBACKS")
 
-# Safer default: only development.py can switch this on. Production always
-# keeps DEBUG=False regardless of DJANGO_DEBUG.
-DEBUG = False
+# DEBUG is enabled by default for local development. Production overrides this
+# to False; setting DJANGO_DEBUG=0 or DEBUG=0 selects production in manage.py.
+DEBUG = env_debug(default=True)
 
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
-CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+ALLOWED_HOSTS = list(
+    dict.fromkeys(env_list("DJANGO_ALLOWED_HOSTS") + env_list("ALLOWED_HOSTS"))
+)
+CSRF_TRUSTED_ORIGINS = list(
+    dict.fromkeys(
+        env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+        + env_list("CSRF_TRUSTED_ORIGINS")
+    )
+)
+
+# Whenever debug is disabled (production, or a local production-like run),
+# apply the security defaults automatically so deploy checks stay clean.
+if not DEBUG:
+    SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = "Lax"
+    CSRF_COOKIE_SAMESITE = "Lax"
+    SECURE_HSTS_SECONDS = env_int("DJANGO_HSTS_SECONDS", 31536000)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool(
+        "DJANGO_HSTS_INCLUDE_SUBDOMAINS", True
+    )
+    SECURE_HSTS_PRELOAD = env_bool("DJANGO_HSTS_PRELOAD", True)
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "same-origin"
+    X_FRAME_OPTIONS = "DENY"
 
 INSTALLED_APPS = [
     "django.contrib.admin",

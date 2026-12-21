@@ -32,7 +32,18 @@ SCRUB_ENV_PREFIXES = (
     "MARKETPLACE_",
     "CACHE_",
 )
-SCRUB_ENV_KEYS = {"DATABASE_URL", "REDIS_URL", "DATABASE_CONN_MAX_AGE"}
+SCRUB_ENV_KEYS = {
+    "DATABASE_URL",
+    "REDIS_URL",
+    "DATABASE_CONN_MAX_AGE",
+    "SECRET_KEY",
+    "SECRET_KEY_FALLBACKS",
+    "ALLOWED_HOSTS",
+    "CSRF_TRUSTED_ORIGINS",
+    "DEBUG",
+    "RENDER_EXTERNAL_HOSTNAME",
+    "RENDER_EXTERNAL_URL",
+}
 
 
 def run_django_script(script, env=None):
@@ -54,8 +65,8 @@ def run_django_script(script, env=None):
 
 PRODUCTION_ENV = {
     "DJANGO_SETTINGS_MODULE": "cdsm.settings.production",
-    "DJANGO_SECRET_KEY": "unit-test-" + "s3cr3t" * 12,
-    "DJANGO_ALLOWED_HOSTS": "example.com",
+    "SECRET_KEY": "unit-test-" + "s3cr3t" * 12,
+    "ALLOWED_HOSTS": "example.com",
     "DATABASE_URL": "postgres://user:pass@localhost:5432/cdsm",
 }
 
@@ -117,6 +128,100 @@ class SettingsSplitTests(SimpleTestCase):
         self.assertEqual(data["db_conn_age"], 600)
         self.assertTrue(data["db_health"])
 
+    def test_debug_false_values_apply_hardening(self):
+        script = (
+            "import json, django; from django.conf import settings; "
+            "print(json.dumps({"
+            "'debug': settings.DEBUG, "
+            "'ssl_redirect': settings.SECURE_SSL_REDIRECT, "
+            "'session_secure': settings.SESSION_COOKIE_SECURE, "
+            "'csrf_secure': settings.CSRF_COOKIE_SECURE, "
+            "'hsts': settings.SECURE_HSTS_SECONDS, "
+            "'hsts_subdomains': settings.SECURE_HSTS_INCLUDE_SUBDOMAINS, "
+            "'hsts_preload': settings.SECURE_HSTS_PRELOAD"
+            "}))"
+        )
+        for env in (
+            {"DJANGO_DEBUG": "0"},
+            {"DJANGO_DEBUG": "false"},
+            {"DEBUG": "0"},
+            {"DEBUG": "false"},
+        ):
+            with self.subTest(env=env):
+                result = run_django_script(
+                    script,
+                    {
+                        "DJANGO_SETTINGS_MODULE": "cdsm.settings.development",
+                        **env,
+                    },
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                data = json.loads(result.stdout.strip().splitlines()[-1])
+                self.assertFalse(data["debug"])
+                self.assertTrue(data["ssl_redirect"])
+                self.assertTrue(data["session_secure"])
+                self.assertTrue(data["csrf_secure"])
+                self.assertGreaterEqual(data["hsts"], 31536000)
+                self.assertTrue(data["hsts_subdomains"])
+                self.assertTrue(data["hsts_preload"])
+
+    def test_production_always_allows_render_hosts(self):
+        env = {
+            **PRODUCTION_ENV,
+            "ALLOWED_HOSTS": "cdsm.onrender.com,designer.example",
+            "RENDER_EXTERNAL_HOSTNAME": "cdsm.onrender.com",
+        }
+        result = run_django_script(
+            "import json, django; from django.conf import settings; "
+            "print(json.dumps(settings.ALLOWED_HOSTS))",
+            env,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        hosts = json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertIn("cdsm.onrender.com", hosts)
+        self.assertIn(".onrender.com", hosts)
+        self.assertIn("designer.example", hosts)
+
+    def test_production_rejects_django_insecure_prefix(self):
+        env = {
+            **PRODUCTION_ENV,
+            "SECRET_KEY": "django-insecure-" + "abcdefghij" * 5,
+        }
+        result = run_django_script(
+            "import django; from django.conf import settings; print(settings.DEBUG)",
+            env,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SECRET_KEY", result.stderr)
+
+    def test_production_ignores_legacy_django_secret_key_variable(self):
+        env = dict(PRODUCTION_ENV)
+        env.pop("SECRET_KEY")
+        env["DJANGO_SECRET_KEY"] = "unit-test-" + "s3cr3t" * 12
+        result = run_django_script(
+            "import django; from django.conf import settings; print(settings.DEBUG)",
+            env,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SECRET_KEY", result.stderr)
+
+    def test_manage_py_selects_production_from_debug_environment(self):
+        env = {
+            key: value
+            for key, value in PRODUCTION_ENV.items()
+            if key != "DJANGO_SETTINGS_MODULE"
+        }
+        script = (
+            "import sys; "
+            "sys.argv = ['manage.py', 'check', '--deploy', '--fail-level', 'WARNING']; "
+            "import manage; manage.main()"
+        )
+        for debug_env in ({"DEBUG": "False"}, {"DJANGO_DEBUG": "0"}):
+            with self.subTest(debug_env=debug_env):
+                result = run_django_script(script, {**env, **debug_env})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("no issues", result.stdout)
+
     def test_production_media_serving_is_opt_in(self):
         script = (
             "import django; from django.conf import settings; "
@@ -135,8 +240,8 @@ class SettingsSplitTests(SimpleTestCase):
     def test_production_requires_secret_allowed_hosts_and_database(self):
         script = "import django; from django.conf import settings; print(settings.DEBUG)"
         cases = [
-            ("DJANGO_SECRET_KEY", "DJANGO_SECRET_KEY"),
-            ("DJANGO_ALLOWED_HOSTS", "DJANGO_ALLOWED_HOSTS"),
+            ("SECRET_KEY", "SECRET_KEY"),
+            ("ALLOWED_HOSTS", "ALLOWED_HOSTS"),
             ("DATABASE_URL", "DATABASE_URL"),
         ]
         for env_key, expected in cases:
@@ -150,26 +255,26 @@ class SettingsSplitTests(SimpleTestCase):
     def test_production_rejects_development_secret(self):
         env = {
             **PRODUCTION_ENV,
-            "DJANGO_SECRET_KEY": "dev-only-insecure-key-change-me-before-deploying",
+            "SECRET_KEY": "dev-only-insecure-key-change-me-before-deploying",
         }
         result = run_django_script(
             "import django; from django.conf import settings; print(settings.DEBUG)",
             env,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("DJANGO_SECRET_KEY", result.stderr)
+        self.assertIn("SECRET_KEY", result.stderr)
 
     def test_production_rejects_wildcard_hosts_and_insecure_csrf_origins(self):
         cases = [
-            ({"DJANGO_ALLOWED_HOSTS": "*"}, "DJANGO_ALLOWED_HOSTS"),
-            ({"DJANGO_ALLOWED_HOSTS": "example.com,*"}, "DJANGO_ALLOWED_HOSTS"),
+            ({"ALLOWED_HOSTS": "*"}, "ALLOWED_HOSTS"),
+            ({"ALLOWED_HOSTS": "example.com,*"}, "ALLOWED_HOSTS"),
             (
                 {"DJANGO_CSRF_TRUSTED_ORIGINS": "http://example.com"},
-                "DJANGO_CSRF_TRUSTED_ORIGINS",
+                "CSRF_TRUSTED_ORIGINS",
             ),
             (
                 {"DJANGO_CSRF_TRUSTED_ORIGINS": "example.com"},
-                "DJANGO_CSRF_TRUSTED_ORIGINS",
+                "CSRF_TRUSTED_ORIGINS",
             ),
         ]
         for overrides, expected in cases:
@@ -186,7 +291,7 @@ class SettingsSplitTests(SimpleTestCase):
     def test_production_deploy_check_passes_for_render_environment(self):
         env = {
             **PRODUCTION_ENV,
-            "DJANGO_ALLOWED_HOSTS": ".onrender.com,example.com",
+            "ALLOWED_HOSTS": ".onrender.com,example.com",
             "DJANGO_CSRF_TRUSTED_ORIGINS": (
                 "https://*.onrender.com,https://example.com"
             ),

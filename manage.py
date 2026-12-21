@@ -4,14 +4,25 @@ import os
 import sys
 
 
+def _debug_enabled():
+    """Read DEBUG from DJANGO_DEBUG or DEBUG without importing Django/cdsm."""
+    for name in ("DJANGO_DEBUG", "DEBUG"):
+        raw = os.environ.get(name)
+        if raw is None or not raw.strip():
+            continue
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return True
+
+
 def main():
     """Run administrative tasks."""
     if not os.environ.get("DJANGO_SETTINGS_MODULE"):
-        # Preserve the old DJANGO_DEBUG=0 switch while keeping explicit
-        # settings modules available for real deployments.
-        debug = os.environ.get("DJANGO_DEBUG", "1") == "1"
+        # Development is the default; DJANGO_DEBUG=0 / DEBUG=0 (or an explicit
+        # settings module) selects production.
         default_module = (
-            "cdsm.settings.development" if debug else "cdsm.settings.production"
+            "cdsm.settings.development"
+            if _debug_enabled()
+            else "cdsm.settings.production"
         )
         os.environ["DJANGO_SETTINGS_MODULE"] = default_module
     try:

@@ -13,6 +13,21 @@ def env_bool(name, default=False):
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def env_debug(default=True):
+    """Read DEBUG from DJANGO_DEBUG or DEBUG.
+
+    DJANGO_DEBUG takes precedence when both are present. Only explicit false
+    values disable debug mode; the default is True for local development and
+    production overrides it to False.
+    """
+    for name in ("DJANGO_DEBUG", "DEBUG"):
+        raw = os.environ.get(name)
+        if raw is None or not raw.strip():
+            continue
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return default
+
+
 def env_int(name, default):
     raw = os.environ.get(name)
     if raw is None or not raw.strip():

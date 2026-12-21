@@ -3,9 +3,9 @@
 import os
 
 from .base import *  # noqa: F401,F403
-from cdsm.config import env_bool
+from cdsm.config import env_bool, env_debug
 
-DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+DEBUG = env_debug(default=True)
 SERVE_MEDIA = env_bool("DJANGO_SERVE_MEDIA", DEBUG)
 
 if not SECRET_KEY:
@@ -17,5 +17,5 @@ if not ALLOWED_HOSTS:
 # No Redis needed locally: Celery uses an in-memory broker and runs tasks
 # eagerly unless overridden, and the cache/session fallback is in-memory/db.
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "").strip() or "memory://"
-CELERY_TASK_ALWAYS_EAGER = os.environ.get("CELERY_TASK_ALWAYS_EAGER", "1") == "1"
+CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", True)
 CELERY_TASK_EAGER_PROPAGATES = True

@@ -13,8 +13,8 @@
 # - DJANGO_SERVE_MEDIA=true lets Django serve uploaded images/PDFs for this
 #   single-service deploy (project files stay behind protected download URLs).
 #   Set it to false if a CDN/object storage serves MEDIA_URL instead.
-# - If the service is not named "cdsm", update DJANGO_ALLOWED_HOSTS and
-#   DJANGO_CSRF_TRUSTED_ORIGINS to its exact https hostname.
+# - If the service is not named "cdsm", update ALLOWED_HOSTS (custom domains)
+#   and CSRF_TRUSTED_ORIGINS. .onrender.com is always accepted in production.
 
 services:
   - type: web
@@ -26,13 +26,13 @@ services:
     envVars:
       - key: DJANGO_SETTINGS_MODULE
         value: "cdsm.settings.production"
-      - key: DJANGO_DEBUG
+      - key: DEBUG
         value: "0"
-      - key: DJANGO_SECRET_KEY
+      - key: SECRET_KEY
         generateValue: true
-      - key: DJANGO_ALLOWED_HOSTS
-        value: "cdsm.onrender.com"
-      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+      - key: ALLOWED_HOSTS
+        value: "cdsm.onrender.com,.onrender.com"
+      - key: CSRF_TRUSTED_ORIGINS
         value: "https://cdsm.onrender.com"
       - key: DJANGO_SERVE_MEDIA
         value: "true"
