@@ -5,6 +5,55 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+def drop_stale_unique_follow(apps, schema_editor):
+    """Remove a leftover ``unique_follow`` relation from older deployments.
+
+    PostgreSQL index names are unique per schema, so a database that already
+    has a ``unique_follow`` constraint/index (from an earlier version of the
+    app) makes ``CREATE TABLE accounts_follow`` fail with
+    ``relation "unique_follow" already exists``. Dropping the stale object
+    first lets this migration run against the existing database without
+    wiping any tables or data.
+    """
+    connection = schema_editor.connection
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            # A UNIQUE constraint owns an index of the same name; drop the
+            # constraint (which also drops its index) to release the name.
+            cursor.execute(
+                "SELECT conrelid::regclass::text "
+                "FROM pg_constraint c "
+                "JOIN pg_class t ON t.oid = c.conrelid "
+                "JOIN pg_namespace n ON n.oid = t.relnamespace "
+                "WHERE c.conname = %s "
+                "AND n.nspname = ANY (current_schemas(false))",
+                ["unique_follow"],
+            )
+            for (table_name,) in cursor.fetchall():
+                cursor.execute(
+                    f'ALTER TABLE {table_name} '
+                    'DROP CONSTRAINT IF EXISTS "unique_follow"'
+                )
+
+            # Otherwise it may be a standalone index, or a stray relation
+            # (no Django model would use a table name without an app prefix).
+            cursor.execute(
+                "SELECT c.relkind FROM pg_class c "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "WHERE c.relname = %s "
+                "AND n.nspname = ANY (current_schemas(false))",
+                ["unique_follow"],
+            )
+            relkinds = {row[0] for row in cursor.fetchall()}
+            if "i" in relkinds:
+                cursor.execute('DROP INDEX IF EXISTS "unique_follow"')
+            if "r" in relkinds:
+                cursor.execute('DROP TABLE IF EXISTS "unique_follow"')
+    elif connection.vendor == "sqlite":
+        with connection.cursor() as cursor:
+            cursor.execute('DROP INDEX IF EXISTS "unique_follow"')
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -13,6 +62,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(drop_stale_unique_follow, migrations.RunPython.noop),
         migrations.CreateModel(
             name='Follow',
             fields=[

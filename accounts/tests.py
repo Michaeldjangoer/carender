@@ -230,6 +230,35 @@ class FollowTests(TestCase):
         with self.assertRaises(IntegrityError), transaction.atomic():
             Follow.objects.create(follower=self.maya, following=self.maya)
 
+    def test_follow_migration_removes_stale_unique_follow_relation(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+
+        from django.db import connection
+
+        migration = import_module("accounts.migrations.0002_follow")
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "CREATE TABLE follow_migration_probe (a integer, b integer)"
+            )
+            cursor.execute(
+                "CREATE UNIQUE INDEX unique_follow "
+                "ON follow_migration_probe (a, b)"
+            )
+        try:
+            migration.drop_stale_unique_follow(
+                None, SimpleNamespace(connection=connection)
+            )
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT COUNT(*) FROM sqlite_master "
+                    "WHERE type = 'index' AND name = 'unique_follow'"
+                )
+                self.assertEqual(cursor.fetchone()[0], 0)
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute("DROP TABLE IF EXISTS follow_migration_probe")
+
 
 class ProfileEditTests(TestCase):
     @classmethod
