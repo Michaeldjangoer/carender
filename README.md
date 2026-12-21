@@ -150,9 +150,9 @@ keeps the app usable on slow or unstable connections.
 - **Split settings & environment configuration** — `cdsm/settings/base.py` holds shared settings;
   `cdsm/settings/development.py` is the zero-config local default (SQLite, LocMem cache, memory
   Celery broker, eager tasks); `cdsm/settings/production.py` is fail-closed and used by
-  `wsgi.py`/`asgi.py`. `manage.py` selects production when `DJANGO_DEBUG=0` unless
-  `DJANGO_SETTINGS_MODULE` is set explicitly. Parsing helpers in `cdsm/config.py` read booleans,
-  integers, floats and comma-separated lists from the environment.
+  `wsgi.py`/`asgi.py`. `manage.py` selects production when `DJANGO_DEBUG` or `DEBUG` is `0`/`false`
+  unless `DJANGO_SETTINGS_MODULE` is set explicitly. Parsing helpers in `cdsm/config.py` read
+  booleans, integers, floats and comma-separated lists from the environment.
 - **PostgreSQL readiness** — `DATABASE_URL` is parsed with `dj-database-url`; PostgreSQL gets
   persistent connections (`DATABASE_CONN_MAX_AGE`, default 600s), connection health checks and
   optional TLS (`DATABASE_SSL_REQUIRE=true`). Local development still works with `db.sqlite3` and
@@ -183,15 +183,18 @@ keeps the app usable on slow or unstable connections.
   to at least one hour), and receipts record `Order.receipt_sent_at` so repeated runs do not email
   twice. Development uses `memory://` and eager execution so no worker is required; production
   defaults to Redis with eager off. Configure SMTP with the `DJANGO_EMAIL_*` variables.
-- **Production security hardening** — production always forces `DEBUG=False` even if
-  `DJANGO_DEBUG=1` is set, requires a unique `DJANGO_SECRET_KEY` of at least 50 characters,
-  non-empty `DJANGO_ALLOWED_HOSTS` and a `DATABASE_URL`, and rejects wildcard hosts and non-HTTPS
-  `CSRF_TRUSTED_ORIGINS`. It enables HTTPS redirect, `Secure` and `HttpOnly` cookies with
-  `SameSite=Lax`, one-year HSTS (optional subdomains/preload), `X-Frame-Options: DENY`,
-  `X-Content-Type-Options: nosniff`, a same-origin referrer policy and the
-  `X-Forwarded-Proto` proxy header (correct for Render's TLS-terminating proxy, so HTTPS redirect
-  does not loop). Optional key rotation works via `DJANGO_SECRET_KEY_FALLBACKS`; `build.sh` runs
-  `check --deploy` at warning level.
+- **Production security hardening** - production always forces `DEBUG=False` even if
+  `DJANGO_DEBUG=1` is set. `DEBUG` can be read from `DJANGO_DEBUG` or `DEBUG` (`0`/`false` disable
+  it; local development defaults to on). Production requires a unique `SECRET_KEY` env var of at
+  least 50 characters (not starting with `django-insecure-`), non-empty `ALLOWED_HOSTS` and
+  `DATABASE_URL`, and rejects wildcard hosts and non-HTTPS `CSRF_TRUSTED_ORIGINS`. `ALLOWED_HOSTS`
+  automatically includes `.onrender.com` and Render's `RENDER_EXTERNAL_HOSTNAME` (custom domains
+  stay in `ALLOWED_HOSTS`). Whenever `DEBUG` is False, HTTPS redirect, `Secure` + `HttpOnly`
+  cookies with `SameSite=Lax`, one-year HSTS with subdomains/preload, `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff` and a same-origin referrer policy are enabled automatically.
+  Production also sets the `X-Forwarded-Proto` proxy header (correct for Render's TLS-terminating
+  proxy, so HTTPS redirect does not loop). Optional key rotation works via `SECRET_KEY_FALLBACKS`;
+  `build.sh` forces production settings and runs `check --deploy` at warning level.
 - **Lightweight rate limiting** — cache-backed fixed-window limits protect `login` (10/min),
   `register` (5/hour), `like` (60/min), `comment` (20/min), `follow`/unfollow (30/min),
   `purchase` (30/min) and `upload` (30/min) endpoints, returning a styled `429.html` page with
@@ -469,7 +472,7 @@ Then visit <http://127.0.0.1:8000/admin/>.
 python manage.py test
 ```
 
-Test count: **250 tests** cover registration, login/logout and safe `next` redirects; gallery
+Test count: **255 tests** cover registration, login/logout and safe `next` redirects; gallery
 listing, empty states, search, content-kind filters, combined filters, query escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
 (toggle, anonymous redirect, method restriction); project-file download headers; upload validation
@@ -524,20 +527,21 @@ while hiding private projects from non-owners.
 All settings have safe local defaults; nothing needs to be configured for development.
 Settings are split into `cdsm/settings/base.py` (shared), `development.py` (local defaults) and
 `production.py` (fail-closed production). `manage.py` uses development unless
-`DJANGO_DEBUG=0` or an explicit `DJANGO_SETTINGS_MODULE` is set; `wsgi.py`/`asgi.py` default to
-production. Production refuses to start without a unique `DJANGO_SECRET_KEY` (50+ characters),
-`DJANGO_ALLOWED_HOSTS` and `DATABASE_URL`, and always forces `DEBUG=False`.
+`DJANGO_DEBUG`/`DEBUG` is `0`/`false` or an explicit `DJANGO_SETTINGS_MODULE` is set;
+`wsgi.py`/`asgi.py` default to production. Production refuses to start without a unique
+`SECRET_KEY` (50+ characters), `ALLOWED_HOSTS` and `DATABASE_URL`, and always forces
+`DEBUG=False`.
 
 ### Core, security and rate limits
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DJANGO_SETTINGS_MODULE` | `cdsm.settings.development` via `manage.py`; production via `wsgi.py`/`asgi.py` | Explicit settings module (`cdsm.settings.development` or `cdsm.settings.production`). |
-| `DJANGO_DEBUG` | `1` | `0` makes `manage.py` choose production; production forces `DEBUG=False` regardless. |
-| `DJANGO_SECRET_KEY` | dev-only key | **Required in production** — unique random string, at least 50 characters. |
-| `DJANGO_SECRET_KEY_FALLBACKS` | _(empty)_ | Comma-separated previous secret keys for session rotation. |
-| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Comma-separated hostnames; **required in production**. |
-| `DJANGO_CSRF_TRUSTED_ORIGINS` | _(empty)_ | Comma-separated origins, e.g. `https://cdsm.onrender.com`. |
+| `DEBUG` / `DJANGO_DEBUG` | `1` (development) | `0`/`false` disables debug and makes `manage.py` choose production; production forces `DEBUG=False` regardless. |
+| `SECRET_KEY` | dev-only key | **Required in production** - unique random string, at least 50 characters, not prefixed `django-insecure-`. |
+| `SECRET_KEY_FALLBACKS` | _(empty)_ | Comma-separated previous secret keys for session rotation. |
+| `ALLOWED_HOSTS` (`DJANGO_ALLOWED_HOSTS` alias) | `localhost,127.0.0.1,[::1]` | Comma-separated hostnames; **required in production**. `.onrender.com` and `RENDER_EXTERNAL_HOSTNAME` are added automatically; add custom domains here. |
+| `CSRF_TRUSTED_ORIGINS` (`DJANGO_CSRF_TRUSTED_ORIGINS` alias) | _(empty)_ | Comma-separated origins, e.g. `https://cdsm.onrender.com`. |
 | `DJANGO_SECURE_SSL_REDIRECT` | `1` (production) | Redirect HTTP requests to HTTPS. |
 | `DJANGO_HSTS_SECONDS` | `31536000` (production) | HSTS max-age; set `0` to disable the header. |
 | `DJANGO_HSTS_INCLUDE_SUBDOMAINS` | `1` (production) | Add `includeSubDomains` to HSTS. |
@@ -632,10 +636,11 @@ The repo is ready for Render:
 2. In Render: **New → Blueprint**, select the repository. Render reads `render.yaml`, generates a
    secret key, installs dependencies (`redis` and `celery` are in `requirements.txt`), runs
    `collectstatic` and `migrate`, and starts Gunicorn using production settings
-   (`wsgi.py` defaults to `cdsm.settings.production`, and `DJANGO_DEBUG=0` selects it for
-   management commands). The blueprint targets `cdsm.onrender.com` and enables
-   `DJANGO_SERVE_MEDIA=true`; if Render assigns a different hostname, update
-   `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` to that exact hostname.
+   (`wsgi.py` defaults to `cdsm.settings.production`, `build.sh` forces production settings, and
+   `DJANGO_DEBUG=0`/`DEBUG=0` selects it for management commands). The blueprint targets
+   `cdsm.onrender.com`, automatically accepts `.onrender.com`, and enables
+   `DJANGO_SERVE_MEDIA=true`; if Render assigns a different hostname or you attach a custom
+   domain, update `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` to include it.
 3. **Required:** create a Render **PostgreSQL** instance and set `DATABASE_URL` to its connection
    string on the service (the blueprint exposes `DATABASE_URL` as a manually supplied value). The
    production settings refuse to start without it.
@@ -658,7 +663,7 @@ instead of erroring.
 from the same repository using build command `bash build.sh` and start command
 `celery -A cdsm worker -l info`, plus a separate scheduler/cron running
 `celery -A cdsm beat -l info` (or schedule `python manage.py shell -c` calls to the tasks if you
-prefer Render Cron Jobs). Give them the same `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
+prefer Render Cron Jobs). Give them the same `SECRET_KEY`, `ALLOWED_HOSTS`,
 `DATABASE_URL` and `REDIS_URL`/`CELERY_BROKER_URL` values. Without a worker, tasks queue until one
 starts; development runs tasks eagerly with no worker.
 
@@ -690,7 +695,7 @@ The production settings module always enforces `DEBUG=False`, HTTPS redirect
 one-year HSTS with subdomains/preload (`DJANGO_HSTS_SECONDS`, `DJANGO_HSTS_INCLUDE_SUBDOMAINS`,
 `DJANGO_HSTS_PRELOAD`), `X_FRAME_OPTIONS=DENY`, `X-Content-Type-Options: nosniff`, a same-origin
 referrer policy and the `X-Forwarded-Proto` proxy header. It also refuses wildcard
-`DJANGO_ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` entries that are not absolute `https://` URLs.
+`ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` entries that are not absolute `https://` URLs.
 Rate limiting is enabled by default; `render.yaml` sets `RATE_LIMIT_TRUST_X_FORWARDED_FOR=true`
 so limits apply per client IP behind Render's proxy rather than sharing the proxy address.
 Configure SMTP with the `DJANGO_EMAIL_*` variables to deliver purchase receipts, and run

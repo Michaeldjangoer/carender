@@ -13,10 +13,13 @@ environment-variable reference.
   - runs `python manage.py migrate --noinput`
 - **Start command:**
   `gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120`
-- **Settings:** `DJANGO_SETTINGS_MODULE=cdsm.settings.production` and `DJANGO_DEBUG=0`.
+- **Settings:** `build.sh` forces `DJANGO_SETTINGS_MODULE=cdsm.settings.production` and
+  `DJANGO_DEBUG=0`; `DEBUG`/`DJANGO_DEBUG` values `0`/`false` also select production.
   Production is fail-closed: it will not start without a unique 50+ character
-  `DJANGO_SECRET_KEY`, explicit `DJANGO_ALLOWED_HOSTS`, valid `DATABASE_URL` and
-  `https://`-only `DJANGO_CSRF_TRUSTED_ORIGINS`.
+  `SECRET_KEY` (not prefixed `django-insecure-`), explicit `ALLOWED_HOSTS` and valid
+  `DATABASE_URL`. `ALLOWED_HOSTS` automatically includes `.onrender.com` and
+  `RENDER_EXTERNAL_HOSTNAME`; add any custom domain there. `CSRF_TRUSTED_ORIGINS`
+  entries, when set, must be absolute `https://` origins.
 - **Media:** `render.yaml` sets `DJANGO_SERVE_MEDIA=true` so one Render web service can
   serve avatars, resumes, marketplace covers and visible post images. Project files are
   never served by that route; they stay behind `/post/<id>/download/` and
@@ -52,10 +55,13 @@ environment-variable reference.
 5. Check the service URL. The blueprint defaults to `https://cdsm.onrender.com`. If the
    service got a different hostname (Render hostnames are globally unique), open
    **Environment** and set:
-   - `DJANGO_ALLOWED_HOSTS=<your-host>.onrender.com` — comma-separated, no scheme, no `*`
-   - `DJANGO_CSRF_TRUSTED_ORIGINS=https://<your-host>.onrender.com` — absolute `https://`
-   Save; Render redeploys automatically. If you later add a custom domain, add it to both
-   values too (comma-separated: e.g. `cdsm.onrender.com,yourdomain.com` and
+   - `ALLOWED_HOSTS=<your-host>.onrender.com` — comma-separated, no scheme, no `*`.
+     (`.onrender.com` is added automatically, so `cdsm.onrender.com` and other
+     `*.onrender.com` hosts work without extra entries.)
+   - `CSRF_TRUSTED_ORIGINS=https://<your-host>.onrender.com` — optional for simple
+     same-host deploys, required if you add custom domains or see CSRF errors.
+   Save; Render redeploys automatically. If you later add a custom domain, add it to
+   both values too (comma-separated: e.g. `cdsm.onrender.com,yourdomain.com` and
    `https://cdsm.onrender.com,https://yourdomain.com`).
 6. Watch the deploy log until `check --deploy` reports no issues, `collectstatic` and
    `migrate` finish, and Gunicorn is listening.
@@ -73,15 +79,16 @@ environment-variable reference.
 
    | Variable | Value |
    | --- | --- |
-   | `DJANGO_SETTINGS_MODULE` | `cdsm.settings.production` |
-   | `DJANGO_DEBUG` | `0` |
-   | `DJANGO_SECRET_KEY` | Unique random string, at least 50 characters (use Render's Generate button) |
-   | `DJANGO_ALLOWED_HOSTS` | Exact service hostname, e.g. `cdsm.onrender.com` (no `https://`, no `*`) |
-   | `DJANGO_CSRF_TRUSTED_ORIGINS` | `https://<your-host>.onrender.com` (must be `https://`) |
+   | `DJANGO_SETTINGS_MODULE` | `cdsm.settings.production` (also forced by `build.sh` and `wsgi.py`) |
+   | `DEBUG` (or `DJANGO_DEBUG`) | `0` (use `0` or `false`) |
+   | `SECRET_KEY` | Unique random string, at least 50 characters, not starting with `django-insecure-` (use Render's Generate button) |
+   | `ALLOWED_HOSTS` | Service hostname(s), e.g. `cdsm.onrender.com`; `.onrender.com` is auto-added. No `https://`, no `*`. Add custom domains here. |
+   | `CSRF_TRUSTED_ORIGINS` | Optional: `https://<your-host>.onrender.com`; add custom domains too. Must use `https://`. |
    | `DATABASE_URL` | PostgreSQL Internal Database URL from the database page |
    | `PYTHON_VERSION` | `3.13.7` |
    | `RATE_LIMIT_TRUST_X_FORWARDED_FOR` | `true` |
    | `DJANGO_SERVE_MEDIA` | `true` (unless object storage/CDN serves media) |
+   | `DJANGO_MEDIA_ROOT` | Optional: `/var/data/media` when a persistent disk is attached |
 
 3. **Save Changes** → **Manual Deploy → Deploy latest commit** (use **Clear build cache &
    deploy** if the first build picked up old settings).
@@ -99,8 +106,8 @@ These are not required for the site to start, but production background tasks ne
    Worker** from the same repo.
    - Build Command: `bash build.sh`
    - Start Command: `celery -A cdsm worker -l info`
-   - Copy the web service's `DJANGO_SETTINGS_MODULE`, `DJANGO_SECRET_KEY`,
-     `DJANGO_ALLOWED_HOSTS`, `DATABASE_URL`, `REDIS_URL` and `CELERY_BROKER_URL`.
+   - Copy the web service's `SECRET_KEY`, `ALLOWED_HOSTS`, `DATABASE_URL`, `REDIS_URL` and
+     `CELERY_BROKER_URL` (and `DEBUG=0`/`DJANGO_DEBUG=0`).
 3. **Scheduler:** a second background worker or Render Cron Job running
    `celery -A cdsm beat -l info` (with the same Redis/env) for scheduled cleanup. Without
    a worker, Celery tasks stay queued until a worker starts.
@@ -131,10 +138,13 @@ These are not required for the site to start, but production background tasks ne
 
 | Symptom | Fix |
 | --- | --- |
-| Build fails with `ImproperlyConfigured: DATABASE_URL must be set` | Set `DATABASE_URL` on the service and redeploy. |
-| Build fails with `DJANGO_SECRET_KEY` / `DJANGO_ALLOWED_HOSTS` / `DJANGO_CSRF_TRUSTED_ORIGINS` | Check each required value: secret 50+ chars, explicit hosts (no `*`), CSRF origins absolute `https://`. |
-| `DisallowedHost` / 400 at the service URL | Set `DJANGO_ALLOWED_HOSTS` to the exact hostname shown by Render. |
-| `403 CSRF verification failed` on forms | Set `DJANGO_CSRF_TRUSTED_ORIGINS=https://<exact-host>`. |
+| Build fails asking for `SECRET_KEY` | Add `SECRET_KEY` (50+ random characters, not `django-insecure-...`). Only the name `SECRET_KEY` is read. |
+| Build fails asking for `ALLOWED_HOSTS` | Add `ALLOWED_HOSTS` with comma-separated hostnames and no `*`; `.onrender.com` is added automatically. |
+| Build fails asking for `DATABASE_URL` | Set `DATABASE_URL` on the service and redeploy. |
+| `security.W018` / `W004` / `W008` / `W012` / `W016` warnings | Ensure `DEBUG=0`/`DJANGO_DEBUG=0` (not `1`) and redeploy; `build.sh` forces production settings and hardening, and `check --deploy --fail-level WARNING` then passes. |
+| `security.W009` secret key warning | Replace `SECRET_KEY` with a long random value (50+ chars, 5+ distinct chars) that does not start with `django-insecure-` or `dev-only`. |
+| `DisallowedHost` / 400 at the service URL | Set `ALLOWED_HOSTS` to the exact hostname shown by Render (custom domains included). |
+| `403 CSRF verification failed` on forms | Set `CSRF_TRUSTED_ORIGINS=https://<exact-host>` (and any custom domain). |
 | Uploaded images 404 or disappear after deploy | On the free plan the disk is ephemeral. Attach a disk and set `DJANGO_MEDIA_ROOT`, or configure object storage; ensure `DJANGO_SERVE_MEDIA=true` when Django serves media. |
 | Images still 404 after pointing `DJANGO_MEDIA_ROOT` at the disk | Files uploaded before the change lived in the old root; upload them again. |
 | Project-file download returns 403 | Expected when the file is sold through a marketplace listing and the requester is not the seller or a buyer. |
