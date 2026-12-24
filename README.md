@@ -1,4 +1,9 @@
-# CDSM — Car Design Social Media
+# Carender — Car Design Social Media
+
+**Carender** is the active car-design product in the **Caromputer** family
+(Caromputer — cars + computers + people). It is where car designers, concept artists and 3D
+modelers share and sell their work. The other Caromputer brands are reserved placeholders for
+future products: Carazyer, Carbuilder, Inder, Gamler, Harler, Sofer, Sier and Qumer.
 
 A social gallery for **car designers, concept artists and 3D modelers**.
 Share 3D/2D renders, sketches, external videos, Markdown articles and READMEs, and
@@ -83,7 +88,13 @@ keeps the app usable on slow or unstable connections.
 - **Consistent navigation** — Gallery, Projects, Upload, Profile and auth links.
 - **Responsive & accessible** — desktop/tablet/mobile layouts, visible focus rings, labelled
   controls, reduced-motion support, and forms/links that still work without JavaScript.
-- **Admin** — all models are registered in Django admin (`/admin/`) for moderation and cleanup.
+- **Admin** - all models are registered in Django admin (`/admin/`) for moderation and cleanup.
+- **Theme toggle** - a small button in the header switches between the default dark Liquid Glass
+  theme and a light theme. The choice is client-side only and persisted in `localStorage`; no
+  server-side preference, extra dependency or CDN is involved.
+- **Client skeletons** - non-runnable placeholder projects for future cross-platform clients live
+  under `clients/android/`, `clients/ios/`, `clients/windows/` and `clients/macos/`. They contain
+  no API calls, auth, uploads or marketplace logic yet; see [Client skeletons](#client-skeletons).
 
 ### 3D Experience (Phase 2, optional and lazy-loaded)
 
@@ -296,7 +307,7 @@ cdsm/
 ├── static/
 │   ├── css/style.css         # Liquid Glass design system + 3D gallery/viewer/hero styles
 │   └── js/
-│       ├── app.js            # Carousel, image preview, kind field toggle, avatar preview, messages
+│       ├── app.js            # Carousel, previews, kind toggle, messages, theme toggle
 │       ├── model-viewer.js           # Post-detail entry; imports runtime only on "View in 3D"
 │       ├── model-viewer-runtime.js   # Three.js GLTFLoader scene, drag/zoom, cleanup
 │       ├── gallery3d.js              # /gallery-3d/ entry, capability checks, fallback controls
@@ -304,7 +315,13 @@ cdsm/
 │       ├── car-background.js         # Landing hero opt-in entry, WebGL probe, toggle
 │       ├── car-background-runtime.js # Procedural low-poly rotating car, hero background
 │       └── vendor/three/             # Self-hosted Three.js r170 (module core, GLTFLoader,
-│                                     # BufferGeometryUtils, MIT LICENSE) — no CDN
+│                                     # BufferGeometryUtils, MIT LICENSE) - no CDN
+├── clients/                  # Non-runnable future client skeletons (Flutter/Dart placeholders)
+│   ├── README.md             # Shared client plan and future API/auth boundary notes
+│   ├── android/              # README.md + pubspec.yaml + lib/main.dart placeholder
+│   ├── ios/                  # README.md + pubspec.yaml + lib/main.dart placeholder
+│   ├── windows/              # README.md + pubspec.yaml + lib/main.dart placeholder
+│   └── macos/                # README.md + pubspec.yaml + lib/main.dart placeholder
 ├── media/                    # Uploaded images/files/resumes (created at runtime, not in git)
 └── db.sqlite3                # Local database (created by migrate, not in git)
 ```
@@ -413,6 +430,36 @@ python manage.py createsuperuser
 ```
 
 Then visit <http://127.0.0.1:8000/admin/>.
+
+---
+
+## Theme toggle
+
+The header includes a compact sun/moon button (`data-theme-toggle` in `templates/base.html`).
+`static/js/app.js` flips `data-theme="light"` on `<html>`, updates the `theme-color` meta tag and
+button labels, and saves the choice under the `carender-theme` key in `localStorage`. Dark remains
+the default when nothing is stored. The light palette is a compact override block at the end of
+`static/css/style.css` built on the existing design tokens; the dark Liquid Glass look is
+unchanged. With JavaScript disabled the button is inert and the dark theme still renders normally.
+
+---
+
+## Client skeletons
+
+`clients/` contains minimal, **non-runnable** Flutter/Dart skeletons for future Carender clients:
+
+| Folder | Future platform | Future stack |
+| --- | --- | --- |
+| `clients/android/` | Android phones/tablets | Flutter (Dart) |
+| `clients/ios/` | iPhone/iPad | Flutter (Dart) |
+| `clients/windows/` | Windows desktop | Flutter (Dart) desktop |
+| `clients/macos/` | macOS desktop | Flutter (Dart) desktop |
+
+Each folder has a `README.md` describing the intended stack and how it will later consume
+Carender's Django API/auth, plus a minimal `pubspec.yaml` and placeholder `lib/main.dart`. There is
+intentionally **no API/auth code, no Marketplace logic, no uploads and no 3D viewer** yet. The
+existing web app does not depend on these folders, and `clients/README.md` summarizes the shared
+plan for the future API/auth boundary.
 
 ---
 
@@ -541,7 +588,7 @@ Settings are split into `cdsm/settings/base.py` (shared), `development.py` (loca
 | `SECRET_KEY` | dev-only key | **Required in production** - unique random string, at least 50 characters, not prefixed `django-insecure-`. |
 | `SECRET_KEY_FALLBACKS` | _(empty)_ | Comma-separated previous secret keys for session rotation. |
 | `ALLOWED_HOSTS` (`DJANGO_ALLOWED_HOSTS` alias) | `localhost,127.0.0.1,[::1]` | Comma-separated hostnames; **required in production**. `.onrender.com` and `RENDER_EXTERNAL_HOSTNAME` are added automatically; add custom domains here. |
-| `CSRF_TRUSTED_ORIGINS` (`DJANGO_CSRF_TRUSTED_ORIGINS` alias) | _(empty)_ | Comma-separated origins, e.g. `https://cdsm.onrender.com`. |
+| `CSRF_TRUSTED_ORIGINS` (`DJANGO_CSRF_TRUSTED_ORIGINS` alias) | _(empty)_ | Comma-separated origins, e.g. `https://carender.onrender.com`. |
 | `DJANGO_SECURE_SSL_REDIRECT` | `1` (production) | Redirect HTTP requests to HTTPS. |
 | `DJANGO_HSTS_SECONDS` | `31536000` (production) | HSTS max-age; set `0` to disable the header. |
 | `DJANGO_HSTS_INCLUDE_SUBDOMAINS` | `1` (production) | Add `includeSubDomains` to HSTS. |
@@ -594,7 +641,7 @@ Settings are split into `cdsm/settings/base.py` (shared), `development.py` (loca
 | `DJANGO_EMAIL_USE_TLS` | `0` | Use STARTTLS. |
 | `DJANGO_EMAIL_USE_SSL` | `0` | Use implicit TLS (usually port 465). |
 | `DJANGO_EMAIL_TIMEOUT` | `10` | SMTP timeout in seconds. |
-| `DJANGO_DEFAULT_FROM_EMAIL` | `CDSM <no-reply@cdsm.local>` | From address for receipt emails. |
+| `DJANGO_DEFAULT_FROM_EMAIL` | `Carender <no-reply@carender.local>` | From address for receipt emails. |
 
 ### Media and marketplace
 
@@ -638,7 +685,7 @@ The repo is ready for Render:
    `collectstatic` and `migrate`, and starts Gunicorn using production settings
    (`wsgi.py` defaults to `cdsm.settings.production`, `build.sh` forces production settings, and
    `DJANGO_DEBUG=0`/`DEBUG=0` selects it for management commands). The blueprint targets
-   `cdsm.onrender.com`, automatically accepts `.onrender.com`, and enables
+   `carender.onrender.com`, automatically accepts `.onrender.com`, and enables
    `DJANGO_SERVE_MEDIA=true`; if Render assigns a different hostname or you attach a custom
    domain, update `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` to include it.
 3. **Required:** create a Render **PostgreSQL** instance and set `DATABASE_URL` to its connection
@@ -720,7 +767,7 @@ review the security checks (the same command runs in `build.sh`).
   before JS runs. On narrow screens the nav links become a single horizontally scrollable row
   instead of wrapping, and hover lifts are disabled on touch devices.
 - **Accessibility**: visible `:focus-visible` rings, labelled controls, `aria-pressed` on the like
-  button, `aria-current="page"` on active tabs/links, `aria-live` on the image counter and messages,
+  button and theme toggle, `aria-current="page"` on active tabs/links, `aria-live` on the image counter and messages,
   keyboard arrows on the image carousel, and `prefers-reduced-motion` disables transitions,
   animations, scroll reveals and pointer-parallax.
 - **Security**: server-side ownership/visibility checks on every mutation and detail/download/like/

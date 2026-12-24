@@ -25,7 +25,7 @@ class RegisterForm(UserCreationForm):
         max_length=80,
         label="Display name",
         widget=forms.TextInput(
-            attrs={"class": INPUT_CLASS, "placeholder": "How your name appears on CDSM"}
+            attrs={"class": INPUT_CLASS, "placeholder": "How your name appears on Carender"}
         ),
     )
 
@@ -160,7 +160,7 @@ class ProfileForm(forms.ModelForm):
                 attrs={
                     "class": INPUT_CLASS,
                     "maxlength": 80,
-                    "placeholder": "How your name appears on CDSM",
+                    "placeholder": "How your name appears on Carender",
                 }
             ),
             "headline": forms.TextInput(

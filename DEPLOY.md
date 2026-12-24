@@ -1,6 +1,6 @@
-# Deploying CDSM to Render
+# Deploying Carender to Render
 
-Step-by-step runbook for deploying `Michaeldjangoer/cdsm` on Render. See
+Step-by-step runbook for deploying `Michaeldjangoer/carender` on Render. See
 `README.md` ("Deploying to Render.com" and "Configuration") for the full
 environment-variable reference.
 
@@ -28,7 +28,7 @@ environment-variable reference.
 
 ## Before you start
 
-1. Push `main` to `https://github.com/Michaeldjangoer/cdsm` (Render deploys from GitHub).
+1. Push `main` to `https://github.com/Michaeldjangoer/carender` (Render deploys from GitHub).
 2. Create a **Render PostgreSQL** instance: Dashboard → **New → Postgres**. Choose a
    region and plan, create it, then copy its **Internal Database URL** (or External URL
    if connecting from outside Render). It starts with `postgres://`.
@@ -46,23 +46,23 @@ environment-variable reference.
 ## Option A — new service with the Blueprint (recommended)
 
 1. In Render: **New → Blueprint**.
-2. Connect GitHub and select `Michaeldjangoer/cdsm` (branch `main`).
-3. Render reads `render.yaml` and shows the `cdsm` web service. When prompted, paste the
+2. Connect GitHub and select `Michaeldjangoer/carender` (branch `main`).
+3. Render reads `render.yaml` and shows the `carender` web service. When prompted, paste the
    PostgreSQL **Internal Database URL** into `DATABASE_URL`. Leave optional prompts
    (`REDIS_URL`, `CELERY_BROKER_URL`, `DJANGO_MEDIA_ROOT`) blank unless you are using
    them.
 4. Click **Apply**. Render creates the service and starts the first build.
-5. Check the service URL. The blueprint defaults to `https://cdsm.onrender.com`. If the
+5. Check the service URL. The blueprint defaults to `https://carender.onrender.com`. If the
    service got a different hostname (Render hostnames are globally unique), open
    **Environment** and set:
    - `ALLOWED_HOSTS=<your-host>.onrender.com` — comma-separated, no scheme, no `*`.
-     (`.onrender.com` is added automatically, so `cdsm.onrender.com` and other
+     (`.onrender.com` is added automatically, so `carender.onrender.com` and other
      `*.onrender.com` hosts work without extra entries.)
    - `CSRF_TRUSTED_ORIGINS=https://<your-host>.onrender.com` — optional for simple
      same-host deploys, required if you add custom domains or see CSRF errors.
    Save; Render redeploys automatically. If you later add a custom domain, add it to
-   both values too (comma-separated: e.g. `cdsm.onrender.com,yourdomain.com` and
-   `https://cdsm.onrender.com,https://yourdomain.com`).
+   both values too (comma-separated: e.g. `carender.onrender.com,yourdomain.com` and
+   `https://carender.onrender.com,https://yourdomain.com`).
 6. Watch the deploy log until `check --deploy` reports no issues, `collectstatic` and
    `migrate` finish, and Gunicorn is listening.
 7. Create the Django admin user: service → **Shell** →
@@ -71,7 +71,7 @@ environment-variable reference.
 ## Option B — connect an existing Render service
 
 1. Dashboard → your service → **Settings**:
-   - **Repository:** `Michaeldjangoer/cdsm`, branch `main`
+   - **Repository:** `Michaeldjangoer/carender`, branch `main`
    - **Build Command:** `bash build.sh`
    - **Start Command:**
      `gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120`
@@ -82,7 +82,7 @@ environment-variable reference.
    | `DJANGO_SETTINGS_MODULE` | `cdsm.settings.production` (also forced by `build.sh` and `wsgi.py`) |
    | `DEBUG` (or `DJANGO_DEBUG`) | `0` (use `0` or `false`) |
    | `SECRET_KEY` | Unique random string, at least 50 characters, not starting with `django-insecure-` (use Render's Generate button) |
-   | `ALLOWED_HOSTS` | Service hostname(s), e.g. `cdsm.onrender.com`; `.onrender.com` is auto-added. No `https://`, no `*`. Add custom domains here. |
+   | `ALLOWED_HOSTS` | Service hostname(s), e.g. `carender.onrender.com`; `.onrender.com` is auto-added. No `https://`, no `*`. Add custom domains here. |
    | `CSRF_TRUSTED_ORIGINS` | Optional: `https://<your-host>.onrender.com`; add custom domains too. Must use `https://`. |
    | `DATABASE_URL` | PostgreSQL Internal Database URL from the database page |
    | `PYTHON_VERSION` | `3.13.7` |

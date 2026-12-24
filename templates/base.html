@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}CDSM — Car Design Social Media{% endblock %}</title>
-  <meta name="description" content="{% block meta_description %}CDSM is a social gallery where car designers, concept artists and 3D modelers share their work.{% endblock %}">
+  <title>{% block title %}Carender — Car Design Social Media{% endblock %}</title>
+  <meta name="description" content="{% block meta_description %}Carender is a social gallery where car designers, concept artists and 3D modelers share their work.{% endblock %}">
   <meta name="theme-color" content="#0a1030">
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
   {% block extra_head %}{% endblock %}
@@ -19,8 +19,8 @@
   <header class="site-header">
     <nav class="nav glass" aria-label="Main navigation">
       <a class="brand" href="{% url 'gallery' %}">
-        <span class="brand-mark" aria-hidden="true">CD</span>
-        <span class="brand-text">CDSM<span class="brand-sub">Car Design Social</span></span>
+        <span class="brand-mark" aria-hidden="true">CA</span>
+        <span class="brand-text">Carender<span class="brand-sub">by Caromputer</span></span>
       </a>
 
       <div class="nav-links">
@@ -80,6 +80,16 @@
             Profile
           </a>
         {% endif %}
+
+        <button type="button"
+                class="nav-link theme-toggle"
+                data-theme-toggle
+                aria-label="Switch to light theme"
+                aria-pressed="false"
+                title="Switch to light theme">
+          <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+        </button>
       </div>
     </nav>
   </header>
@@ -97,7 +107,7 @@
   </main>
 
   <footer class="site-footer">
-    <p>CDSM — Car Design Social Media. Share the process, inspire the next design.</p>
+    <p>Carender — Car Design Social Media by Caromputer. Share the process, inspire the next design.</p>
   </footer>
 
   <script src="{% static 'js/app.js' %}" defer></script>

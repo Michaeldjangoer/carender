@@ -1,6 +1,57 @@
-/* CDSM — small progressive-enhancement scripts (no dependencies). */
+/* Carender - small progressive-enhancement scripts (no dependencies). */
 (function () {
   "use strict";
+
+  /* ------------------------------------------------------------------
+     Theme toggle: dark is the default Liquid Glass look. A small button
+     in the header flips a data-theme attribute on <html> and stores the
+     choice in localStorage; no server round-trip or preference table.
+     ------------------------------------------------------------------ */
+  var THEME_STORAGE_KEY = "carender-theme";
+
+  function readStoredTheme() {
+    try {
+      var value = window.localStorage.getItem(THEME_STORAGE_KEY);
+      return value === "light" || value === "dark" ? value : "dark";
+    } catch (error) {
+      return "dark";
+    }
+  }
+
+  function applyTheme(theme) {
+    var next = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", next === "light" ? "#eef2fb" : "#0a1030");
+
+    var buttons = document.querySelectorAll("[data-theme-toggle]");
+    Array.prototype.forEach.call(buttons, function (button) {
+      var label = next === "light" ? "Switch to dark theme" : "Switch to light theme";
+      button.setAttribute("aria-label", label);
+      button.setAttribute("title", label);
+      button.setAttribute("aria-pressed", next === "light" ? "true" : "false");
+    });
+  }
+
+  function initThemeToggle() {
+    var buttons = document.querySelectorAll("[data-theme-toggle]");
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.addEventListener("click", function () {
+        var current = document.documentElement.getAttribute("data-theme");
+        var next = current === "light" ? "dark" : "light";
+        applyTheme(next);
+        try {
+          window.localStorage.setItem(THEME_STORAGE_KEY, next);
+        } catch (error) {
+          /* Storage can be blocked; the toggle still works for this page. */
+        }
+      });
+    });
+    applyTheme(document.documentElement.getAttribute("data-theme") || readStoredTheme());
+  }
+
+  applyTheme(readStoredTheme());
 
   /* ------------------------------------------------------------------
      Image carousel on the post detail page.
@@ -314,5 +365,6 @@
     initKindFields();
     initReveal();
     initAmbient();
+    initThemeToggle();
   });
 })();

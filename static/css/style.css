@@ -1,8 +1,9 @@
 /* ==========================================================================
-   CDSM — Liquid Glass UI (pure CSS, no frameworks, no external fonts)
+   Carender - Liquid Glass UI (pure CSS, no frameworks, no external fonts)
    ========================================================================== */
 
 :root {
+  color-scheme: dark;
   --text: #f3f6ff;
   --muted: rgba(224, 233, 255, 0.7);
   --faint: rgba(224, 233, 255, 0.5);
@@ -3268,4 +3269,328 @@ textarea.field-input {
     translate: none;
     will-change: auto;
   }
+}
+
+/* --------------------------------------------------------------------------
+   Theme toggle + light theme
+   The dark Liquid Glass look stays the default; the button in the header
+   flips data-theme="light" on <html> and app.js persists the choice in
+   localStorage. Tokens and the few dark-only surfaces are overridden here.
+   -------------------------------------------------------------------------- */
+
+.brand-mark {
+  color: #fff;
+}
+
+.theme-toggle {
+  width: 40px;
+  padding: 9px;
+  flex-shrink: 0;
+}
+
+.theme-icon-moon {
+  display: none;
+}
+
+html[data-theme="light"] .theme-icon-sun {
+  display: none;
+}
+
+html[data-theme="light"] .theme-icon-moon {
+  display: block;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --text: #14203d;
+  --muted: rgba(20, 32, 61, 0.72);
+  --faint: rgba(20, 32, 61, 0.52);
+  --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.55));
+  --glass-bg-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.66));
+  --glass-border: rgba(20, 32, 61, 0.13);
+  --glass-border-strong: rgba(20, 32, 61, 0.26);
+  --accent: #6a5af9;
+  --accent-2: #0ea5e9;
+  --pink: #e11d6b;
+  --danger: #be123c;
+  --shadow: 0 22px 55px rgba(30, 44, 90, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --shadow-soft: 0 10px 30px rgba(30, 44, 90, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --ring: 0 0 0 3px rgba(106, 90, 249, 0.45);
+  --glass-shadow-hover: 0 28px 64px rgba(30, 44, 90, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="light"] body {
+  background-color: #eef2fb;
+  background-image:
+    radial-gradient(900px 620px at 8% -10%, rgba(124, 108, 255, 0.24), transparent 62%),
+    radial-gradient(760px 560px at 96% 4%, rgba(56, 189, 248, 0.22), transparent 60%),
+    radial-gradient(720px 620px at 50% 108%, rgba(251, 113, 133, 0.18), transparent 62%),
+    linear-gradient(160deg, #f7f9ff 0%, #eef3fc 45%, #e9eefb 100%);
+}
+
+[data-theme="light"] .glass,
+[data-theme="light"] .message {
+  background: var(--glass-bg);
+}
+
+[data-theme="light"] .nav-link.is-active {
+  color: #312e81;
+  background: linear-gradient(135deg, rgba(106, 90, 249, 0.14), rgba(14, 165, 233, 0.12));
+  border-color: rgba(106, 90, 249, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+[data-theme="light"] .nav-link:hover,
+[data-theme="light"] .btn:hover,
+[data-theme="light"] .chip:hover,
+[data-theme="light"] .profile-link:hover,
+[data-theme="light"] .profile-tab:hover,
+[data-theme="light"] .mode-tab:hover {
+  background: rgba(20, 32, 61, 0.07);
+  color: var(--text);
+}
+
+[data-theme="light"] .btn,
+[data-theme="light"] .count-pill,
+[data-theme="light"] .chip,
+[data-theme="light"] .profile-link,
+[data-theme="light"] .kind-badge {
+  background: rgba(255, 255, 255, 0.58);
+  border-color: rgba(20, 32, 61, 0.14);
+}
+
+[data-theme="light"] .section-link,
+[data-theme="light"] .prose a,
+[data-theme="light"] .current-file a,
+[data-theme="light"] .auth-alt a,
+[data-theme="light"] .lesson-link,
+[data-theme="light"] .profile-link,
+[data-theme="light"] .badge-project {
+  color: #4338ca;
+}
+
+[data-theme="light"] .section-link:hover,
+[data-theme="light"] .prose a:hover,
+[data-theme="light"] .profile-link:hover,
+[data-theme="light"] .badge-project:hover {
+  color: #312e81;
+}
+
+[data-theme="light"] .eyebrow {
+  color: #4f46e5;
+}
+
+[data-theme="light"] .gradient-text {
+  background: linear-gradient(120deg, #5b4bff 0%, #0284c7 55%, #e11d48 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+[data-theme="light"] .post-card-badge,
+[data-theme="light"] .carousel-counter,
+[data-theme="light"] .carousel-nav,
+[data-theme="light"] .kind-badge.badge-floating {
+  color: #fff;
+  background: rgba(10, 14, 38, 0.62);
+}
+
+[data-theme="light"] .post-card-media,
+[data-theme="light"] .carousel-stage,
+[data-theme="light"] .marketplace-cover {
+  background: rgba(20, 32, 61, 0.08);
+  border-color: rgba(20, 32, 61, 0.12);
+}
+
+[data-theme="light"] .carousel-dot {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.28);
+}
+
+[data-theme="light"] .download-card,
+[data-theme="light"] .stat-pill,
+[data-theme="light"] .delete-summary li,
+[data-theme="light"] .comment,
+[data-theme="light"] .lesson,
+[data-theme="light"] .checkout-summary,
+[data-theme="light"] .marketplace-price-row,
+[data-theme="light"] .marketplace-post-summary,
+[data-theme="light"] .preview-item,
+[data-theme="light"] .file-drop {
+  background: rgba(255, 255, 255, 0.5);
+  border-color: rgba(20, 32, 61, 0.13);
+}
+
+[data-theme="light"] .file-drop {
+  border-style: dashed;
+}
+
+[data-theme="light"] .field-input {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(20, 32, 61, 0.2);
+}
+
+[data-theme="light"] .field-input:hover {
+  border-color: rgba(20, 32, 61, 0.34);
+}
+
+[data-theme="light"] .field-input:focus {
+  background: #fff;
+  border-color: rgba(106, 90, 249, 0.9);
+  box-shadow: 0 0 0 4px rgba(106, 90, 249, 0.18);
+}
+
+[data-theme="light"] .field-input::placeholder {
+  color: rgba(20, 32, 61, 0.42);
+}
+
+[data-theme="light"] .errorlist {
+  color: #b91c1c;
+  background: rgba(225, 29, 72, 0.1);
+  border-color: rgba(225, 29, 72, 0.35);
+}
+
+[data-theme="light"] .avatar.avatar-img {
+  background: #dde5f3;
+}
+
+[data-theme="light"] .comment-body,
+[data-theme="light"] .prose,
+[data-theme="light"] .project-card-owner,
+[data-theme="light"] .project-head-summary,
+[data-theme="light"] .profile-headline {
+  color: rgba(20, 32, 61, 0.9);
+}
+
+[data-theme="light"] .post-card-comments svg {
+  color: #0284c7;
+}
+
+[data-theme="light"] .kind-badge,
+[data-theme="light"] .mode-tab {
+  color: var(--muted);
+}
+
+[data-theme="light"] .kind-badge.badge-private,
+[data-theme="light"] .notice-private {
+  color: #be123c;
+  background: rgba(225, 29, 72, 0.1);
+  border-color: rgba(225, 29, 72, 0.28);
+}
+
+[data-theme="light"] .badge-project {
+  background: rgba(106, 90, 249, 0.12);
+  border-color: rgba(106, 90, 249, 0.3);
+}
+
+[data-theme="light"] .kind-hero-icon {
+  color: #4338ca;
+  background: rgba(106, 90, 249, 0.1);
+  border-color: rgba(106, 90, 249, 0.28);
+}
+
+[data-theme="light"] .prose pre {
+  background: rgba(20, 32, 61, 0.06);
+  border-color: rgba(20, 32, 61, 0.14);
+}
+
+[data-theme="light"] .prose code {
+  background: rgba(20, 32, 61, 0.08);
+  border-color: rgba(20, 32, 61, 0.12);
+}
+
+[data-theme="light"] .prose blockquote {
+  background: rgba(20, 32, 61, 0.04);
+  border-left-color: rgba(106, 90, 249, 0.65);
+}
+
+[data-theme="light"] .prose th,
+[data-theme="light"] .prose td {
+  border-color: rgba(20, 32, 61, 0.18);
+}
+
+[data-theme="light"] .prose th {
+  background: rgba(20, 32, 61, 0.07);
+}
+
+[data-theme="light"] .prose hr {
+  background: rgba(20, 32, 61, 0.16);
+}
+
+[data-theme="light"] .profile-tab {
+  color: var(--muted);
+}
+
+[data-theme="light"] .tab-count {
+  background: rgba(20, 32, 61, 0.08);
+  border-color: rgba(20, 32, 61, 0.14);
+}
+
+[data-theme="light"] .form-section-head,
+[data-theme="light"] .marketplace-course-notes,
+[data-theme="light"] .recent-sales li,
+[data-theme="light"] .checkout-line {
+  border-color: rgba(20, 32, 61, 0.12);
+}
+
+[data-theme="light"] .gallery3d-status {
+  color: var(--text);
+  background: rgba(20, 32, 61, 0.06);
+  border-color: rgba(20, 32, 61, 0.12);
+}
+
+[data-theme="light"] .gallery3d-status.is-error {
+  color: #b91c1c;
+  background: rgba(225, 29, 72, 0.1);
+  border-color: rgba(225, 29, 72, 0.3);
+}
+
+[data-theme="light"] .gallery3d-card-media {
+  background: rgba(20, 32, 61, 0.06);
+}
+
+[data-theme="light"] .project-card-media,
+[data-theme="light"] .product-card-media {
+  background: linear-gradient(135deg, #e3e9f7, #d5def0);
+}
+
+[data-theme="light"] .project-card-placeholder,
+[data-theme="light"] .product-card-placeholder {
+  color: rgba(20, 32, 61, 0.3);
+}
+
+[data-theme="light"] .product-card-seller a {
+  color: rgba(20, 32, 61, 0.9);
+}
+
+[data-theme="light"] .product-card-price {
+  color: var(--text);
+}
+
+[data-theme="light"] .badge-sale,
+[data-theme="light"] .marketplace-access-note {
+  color: #15803d;
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.32);
+}
+
+[data-theme="light"] .badge-owned,
+[data-theme="light"] .notice-mock {
+  color: #0369a1;
+  background: rgba(14, 165, 233, 0.1);
+  border-color: rgba(14, 165, 233, 0.28);
+}
+
+[data-theme="light"] .checkout-total {
+  background: rgba(106, 90, 249, 0.08);
+}
+
+[data-theme="light"] .btn-like.is-liked,
+[data-theme="light"] .btn-danger,
+[data-theme="light"] .btn-primary,
+[data-theme="light"] .nav-link.nav-cta,
+[data-theme="light"] .chip.is-active,
+[data-theme="light"] .profile-tab.is-active,
+[data-theme="light"] .mode-tab.is-active {
+  color: #fff;
 }

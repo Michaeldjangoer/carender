@@ -1,4 +1,4 @@
-# CDSM - Python dependencies
+# Carender - Python dependencies
 # Tested with Python 3.13. Django 5.2 LTS.
 
 Django==5.2.20

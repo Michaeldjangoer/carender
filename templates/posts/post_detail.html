@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% load cdsm_markdown static %}
 
-{% block title %}{{ post.title }} — CDSM{% endblock %}
-{% block meta_description %}{{ post.title }} by {{ post.author.profile.name }} on CDSM.{% endblock %}
+{% block title %}{{ post.title }} — Carender{% endblock %}
+{% block meta_description %}{{ post.title }} by {{ post.author.profile.name }} on Carender.{% endblock %}
 {% block extra_head %}{% if post.is_viewable_model and not marketplace_locked %}{% include "partials/three_importmap.html" %}{% endif %}{% endblock %}
 
 {% block content %}

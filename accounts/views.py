@@ -39,7 +39,7 @@ def register(request):
         if form.is_valid():
             user = form.save()
             login(request, user)
-            messages.success(request, f"Welcome to CDSM, {user.profile.name}!")
+            messages.success(request, f"Welcome to Carender, {user.profile.name}!")
             return redirect("gallery")
     else:
         form = RegisterForm()

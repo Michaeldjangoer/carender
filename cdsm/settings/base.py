@@ -291,7 +291,7 @@ EMAIL_USE_SSL = env_bool("DJANGO_EMAIL_USE_SSL", False)
 EMAIL_TIMEOUT = env_int("DJANGO_EMAIL_TIMEOUT", 10)
 DEFAULT_FROM_EMAIL = os.environ.get(
     "DJANGO_DEFAULT_FROM_EMAIL",
-    "CDSM <no-reply@cdsm.local>",
+    "Carender <no-reply@carender.local>",
 )
 
 # ---------------------------------------------------------------------------

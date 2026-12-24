@@ -66,12 +66,12 @@ def send_purchase_receipt(order_id):
     if not recipient:
         return False
 
-    subject = f"Your CDSM purchase: {order.product_title}"
+    subject = f"Your Carender purchase: {order.product_title}"
     message = (
         f"Thanks for buying {order.product_title}.\n\n"
         f"Amount: {order.amount_display}\n"
         f"Payment reference: {order.payment_reference}\n\n"
-        "Sign in to CDSM to access your purchase."
+        "Sign in to Carender to access your purchase."
     )
     send_mail(
         subject,
