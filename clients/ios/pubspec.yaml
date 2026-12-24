@@ -1,0 +1,14 @@
+name: carender_ios
+description: "Carender iOS client skeleton - placeholder only, not runnable yet."
+publish_to: "none"
+version: 0.0.1+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
