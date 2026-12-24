@@ -1,0 +1,27 @@
+# Carender macOS client (skeleton)
+
+**Skeleton only - not runnable yet.** This folder is a minimal placeholder, not a macOS app.
+There is no Xcode project/runner, no API client, no authentication, no uploads and no 3D viewer
+here.
+
+## Intended future stack
+
+- **Flutter (Dart) desktop** with Material 3 widgets, matching the Caromputer client convention.
+- Generated macOS runner files (`macos/` Xcode project) added later on macOS with
+  `flutter create --platforms=macos .`.
+- Future secure credential storage through the macOS Keychain; no plaintext tokens in local
+  files.
+
+## How it will use Carender later
+
+When Carender exposes a Django API, the macOS desktop app will call it over HTTPS for gallery
+browsing, profiles, projects, posts, uploads, downloads and marketplace flows. The API/auth
+boundary decision is still pending; desktop clients will most likely use a token-based flow with
+credentials stored in the macOS Keychain rather than in code. Media, paid content and 3D files
+will be fetched only through authenticated Carender endpoints so the backend keeps enforcing
+visibility and purchase rules.
+
+## Files
+
+- `pubspec.yaml` - placeholder Flutter package metadata.
+- `lib/main.dart` - static Carender placeholder screen; makes no network calls.
