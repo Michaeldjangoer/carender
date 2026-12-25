@@ -220,6 +220,53 @@ class ProjectMediaTests(TestCase):
         self.assertFalse(storage.exists(image_name))
         self.assertFalse(storage.exists(file_name))
 
+    def test_owner_can_add_item_with_images_and_project_file(self):
+        maya = User.objects.create_user("maya", password="design-pass-123")
+        project = Project.objects.create(owner=maya, title="Add item test")
+        self.client.force_login(maya)
+
+        page = self.client.get(reverse("project_add_item", args=[project.slug]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'id="image-status"')
+        self.assertContains(page, f"Add content to {project.title}")
+
+        response = self.client.post(
+            reverse("project_add_item", args=[project.slug]),
+            {
+                "title": "Project render",
+                "description": "Added from the project page.",
+                "images": [make_image("front.png"), make_image("rear.png")],
+                "project_file": SimpleUploadedFile("benz for test.blend", b"BLEND-DATA"),
+            },
+        )
+        self.assertRedirects(response, project.get_absolute_url())
+        post = Post.objects.get(project=project)
+        self.assertEqual(post.author, maya)
+        self.assertEqual(post.images.count(), 2)
+        self.assertEqual(post.project_file_name, "benz for test.blend")
+        self.assertEqual(post.order_in_project, 0)
+
+        detail = self.client.get(project.get_absolute_url())
+        self.assertContains(detail, "Project render")
+
+    def test_non_owner_cannot_add_item(self):
+        maya = User.objects.create_user("maya", password="design-pass-123")
+        reza = User.objects.create_user("reza", password="design-pass-123")
+        project = Project.objects.create(owner=maya, title="Private add test")
+        self.client.force_login(reza)
+        url = reverse("project_add_item", args=[project.slug])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        response = self.client.post(
+            url,
+            {
+                "title": "Nope",
+                "description": "",
+                "images": [make_image("nope.png")],
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Post.objects.filter(project=project).exists())
+
     def test_project_cover_uses_first_item_with_image(self):
         maya = User.objects.create_user("maya", password="design-pass-123")
         project = Project.objects.create(owner=maya, title="Cover test")

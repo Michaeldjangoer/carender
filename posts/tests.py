@@ -1,5 +1,7 @@
 import shutil
+import struct
 import tempfile
+import zlib
 from io import BytesIO
 from pathlib import Path
 
@@ -23,10 +25,31 @@ from .models import Comment, Like, Post, PostImage
 from .tasks import build_post_image_preview
 
 
-def make_image(name="design.png", color=(90, 120, 255)):
+def make_image(name="design.png", color=(90, 120, 255), image_format="PNG", size=(120, 80)):
     buffer = BytesIO()
-    Image.new("RGB", (120, 80), color).save(buffer, format="PNG")
-    return SimpleUploadedFile(name, buffer.getvalue(), content_type="image/png")
+    Image.new("RGB", size, color).save(buffer, format=image_format)
+    content_type = {
+        "PNG": "image/png",
+        "JPEG": "image/jpeg",
+        "WEBP": "image/webp",
+        "GIF": "image/gif",
+    }.get(image_format, "application/octet-stream")
+    return SimpleUploadedFile(name, buffer.getvalue(), content_type=content_type)
+
+
+def make_png_header(width, height):
+    """Return a tiny PNG containing only signature + IHDR + IEND chunks."""
+
+    def chunk(kind, data):
+        checksum = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", checksum)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IEND", b"")
+    )
 
 
 class MediaTestCase(TestCase):
@@ -201,6 +224,101 @@ class CreatePostTests(MediaTestCase):
         self.assertContains(response, 'id="id_images"')
         self.assertContains(response, 'multiple')
         self.assertContains(response, 'id="id_project_file"')
+        self.assertContains(response, 'id="image-status"')
+        self.assertContains(response, "15 MB")
+        self.assertContains(response, "WebP")
+
+    def test_optimized_webp_upload_is_accepted(self):
+        self.client.force_login(self.user)
+        webp = make_image("optimized.webp", image_format="WEBP", size=(640, 360))
+        response = self.client.post(
+            reverse("post_create"),
+            {
+                "title": "Optimized upload",
+                "description": "Converted in the browser.",
+                "images": [webp],
+            },
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.images.count(), 1)
+        self.assertTrue(post.images.first().image.name.endswith(".webp"))
+
+    def test_multiple_mixed_formats_are_accepted(self):
+        self.client.force_login(self.user)
+        files = [
+            make_image("front.png"),
+            make_image("rear.jpg", image_format="JPEG"),
+            make_image("detail.webp", image_format="WEBP"),
+            make_image("anim.gif", image_format="GIF"),
+        ]
+        response = self.client.post(
+            reverse("post_create"),
+            {"title": "Mixed formats", "description": "", "images": files},
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.images.count(), 4)
+
+    def test_oversized_image_is_rejected_with_clear_error(self):
+        self.client.force_login(self.user)
+        oversized = SimpleUploadedFile(
+            "huge.png",
+            b"0" * (settings.MAX_IMAGE_SIZE + 1),
+            content_type="image/png",
+        )
+        response = self.client.post(
+            reverse("post_create"),
+            {"title": "Huge", "description": "", "images": [oversized]},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "huge.png: Each image must be 15 MB or smaller.")
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_high_pixel_count_image_is_rejected(self):
+        self.client.force_login(self.user)
+        wide = SimpleUploadedFile(
+            "wide.png",
+            make_png_header(8000, 7000),
+            content_type="image/png",
+        )
+        response = self.client.post(
+            reverse("post_create"),
+            {"title": "Too many pixels", "description": "", "images": [wide]},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Image is too large (8000 x 7000 pixels)")
+        self.assertContains(response, "50 megapixels")
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_decompression_bomb_image_is_handled_gracefully(self):
+        self.client.force_login(self.user)
+        bomb = SimpleUploadedFile(
+            "bomb.png",
+            make_png_header(20000, 20000),
+            content_type="image/png",
+        )
+        response = self.client.post(
+            reverse("post_create"),
+            {"title": "Bomb", "description": "", "images": [bomb]},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Image dimensions are too large to process safely.")
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_edit_page_shows_existing_project_file_name(self):
+        self.client.force_login(self.user)
+        post = Post.objects.create(
+            author=self.user,
+            title="With file",
+            project_file=SimpleUploadedFile("benz for test.blend", b"BLEND"),
+        )
+        response = self.client.get(reverse("post_edit", args=[post.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "benz for test.blend")
+        self.assertContains(response, "choose a new file to replace")
+        self.assertContains(response, "Remove the current project file")
+        self.assertNotContains(response, "Currently:")
 
     def test_create_post_with_multiple_images_and_project_file(self):
         self.client.force_login(self.user)
@@ -1036,6 +1154,60 @@ class PostEditDeleteTests(MediaTestCase):
         response = self.client.post(reverse("post_delete", args=[self.private_post.pk]))
         self.assertEqual(response.status_code, 404)
         self.assertTrue(Post.objects.filter(pk=self.private_post.pk).exists())
+
+    def test_edit_replacing_and_clearing_project_file_updates_name_and_storage(self):
+        self.client.force_login(self.maya)
+        post = Post.objects.create(
+            author=self.maya,
+            kind=Post.Kind.FILE,
+            title="File edits",
+            project_file=SimpleUploadedFile("old.blend", b"OLD-BLEND"),
+        )
+        storage = post.project_file.storage
+        old_stored_name = post.project_file.name
+        self.assertEqual(post.project_file_name, "old.blend")
+        self.assertTrue(storage.exists(old_stored_name))
+
+        url = reverse("post_edit", args=[post.pk])
+        response = self.client.post(
+            url,
+            {
+                "kind": Post.Kind.FILE,
+                "title": "File edits",
+                "description": "",
+                "project_file": SimpleUploadedFile("new model.glb", b"NEW-GLB"),
+            },
+        )
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        post.refresh_from_db()
+        self.assertEqual(post.project_file_name, "new model.glb")
+        self.assertTrue(post.project_file.name.endswith(".glb"))
+        self.assertFalse(storage.exists(old_stored_name))
+        new_stored_name = post.project_file.name
+        self.assertTrue(storage.exists(new_stored_name))
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, "new model.glb")
+        self.assertContains(detail, "Download Project File")
+
+        response = self.client.post(
+            url,
+            {
+                "kind": Post.Kind.FILE,
+                "title": "File edits",
+                "description": "",
+                "external_url": "https://example.com/model.glb",
+                "project_file-clear": "on",
+            },
+        )
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        post.refresh_from_db()
+        self.assertFalse(post.project_file)
+        self.assertEqual(post.project_file_original_name, "")
+        self.assertEqual(post.project_file_name, "")
+        self.assertFalse(storage.exists(new_stored_name))
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, "Open external file")
+        self.assertNotContains(detail, "Download Project File")
 
     def test_delete_removes_files_likes_and_comments(self):
         # Use a dedicated post so deleting files does not affect shared

@@ -287,10 +287,16 @@ def post_edit(request, pk):
         raise PermissionDenied("You can only edit your own posts.")
 
     if request.method == "POST":
+        old_project_file = post.project_file.name if post.project_file else ""
+        old_project_file_storage = (
+            post.project_file.storage if post.project_file else None
+        )
         form = PostForm(request.POST, request.FILES, instance=post, user=request.user)
         if form.is_valid():
             post = form.save(commit=False)
             post.save()
+            if old_project_file and old_project_file != post.project_file.name:
+                old_project_file_storage.delete(old_project_file)
             form.save_images(post)
             messages.success(request, "Post updated.")
             return redirect("post_detail", pk=post.pk)

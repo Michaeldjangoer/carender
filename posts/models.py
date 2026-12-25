@@ -107,7 +107,13 @@ class Post(models.Model):
         return self.title
 
     def save(self, *args, **kwargs):
-        if self.project_file and not self.project_file_original_name:
+        if not self.project_file:
+            self.project_file_original_name = ""
+        elif not self.project_file_original_name or not getattr(
+            self.project_file, "_committed", True
+        ):
+            # New uploads are uncommitted until the model saves them; replacing
+            # or clearing a project file must not keep the old display name.
             self.project_file_original_name = os.path.basename(
                 self.project_file.name.replace("\\", "/")
             )

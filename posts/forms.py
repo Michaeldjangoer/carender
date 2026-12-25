@@ -1,6 +1,5 @@
 from urllib.parse import urlsplit
 
-from PIL import Image, UnidentifiedImageError
 from django import forms
 from django.core.exceptions import ValidationError
 from django.db.models import Max
@@ -10,6 +9,7 @@ from projects.models import Project
 from .models import Comment, Post, PostImage
 from .validators import (
     PROJECT_FILE_EXTENSIONS,
+    validate_image_content,
     validate_image_extension,
     validate_image_size,
 )
@@ -20,6 +20,10 @@ INPUT_CLASS = "field-input"
 
 class MultipleFileInput(forms.ClearableFileInput):
     allow_multiple_selected = True
+
+
+class ProjectFileInput(forms.ClearableFileInput):
+    template_name = "widgets/project_file_input.html"
 
 
 class MultipleImageField(forms.FileField):
@@ -68,7 +72,11 @@ class PostForm(forms.ModelForm):
     images = MultipleImageField(
         required=False,
         label="Design images",
-        help_text="Pick one or several renders, sketches or screenshots (JPG, PNG, WebP, GIF).",
+        help_text=(
+            "Pick up to 10 renders, sketches or screenshots (JPG, PNG, WebP, GIF, "
+            "15 MB each). Large images are automatically resized and converted to "
+            "WebP in your browser before upload when supported."
+        ),
     )
 
     class Meta:
@@ -143,7 +151,7 @@ class PostForm(forms.ModelForm):
                     "inputmode": "url",
                 }
             ),
-            "project_file": forms.ClearableFileInput(
+            "project_file": ProjectFileInput(
                 attrs={
                     "id": "id_project_file",
                     "class": "visually-hidden-file",
@@ -189,15 +197,9 @@ class PostForm(forms.ModelForm):
             try:
                 validate_image_extension(upload)
                 validate_image_size(upload)
-                # Make sure the bytes really are an image.
-                upload.seek(0)
-                with Image.open(upload) as img:
-                    img.verify()
-                upload.seek(0)
+                validate_image_content(upload)
             except ValidationError as exc:
                 errors.append(f"{name}: {' '.join(exc.messages)}")
-            except (UnidentifiedImageError, OSError, ValueError):
-                errors.append(f"{name}: this does not look like a valid image file.")
 
         if errors:
             raise ValidationError(errors)

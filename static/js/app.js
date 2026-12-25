@@ -126,14 +126,46 @@
   }
 
   /* ------------------------------------------------------------------
-     Create-post page: preview selected images and show the chosen
-     project file name. Uses local object URLs — nothing is uploaded
-     until the form is submitted.
+     Create/edit post page: preview selected images, optimize them in
+     the browser before upload, and show the chosen project file name.
+     Large PNG/JPG/WebP files are resized to a sane max edge and encoded
+     as WebP when that makes the file smaller. Animated GIFs are left
+     untouched so they keep their animation. The server still validates
+     every upload authoritatively; this only reduces upload payloads and
+     gives earlier feedback on common mistakes.
      ------------------------------------------------------------------ */
-  function initImagePicker(input, preview) {
+  function initImagePicker(input, preview, status) {
     if (!input || !preview) return;
     var MAX_PREVIEWS = 8;
+    var MAX_IMAGES = 10;
+    var MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+    var MAX_EDGE = 2560;
+    var WEBP_QUALITY = 0.86;
+    var ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp|gif)$/i;
+    var GIF_EXTENSION = /\.gif$/i;
     var urls = [];
+    var generation = 0;
+    var processing = false;
+    var blockingError = "";
+    var submitting = false;
+    var form = input.form || null;
+    var submitButton = form ? form.querySelector('button[type="submit"]') : null;
+    var submitButtonOriginalHtml = submitButton ? submitButton.innerHTML : "";
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) {
+        return (bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0) + " KB";
+      }
+      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    }
+
+    function setStatus(message, tone) {
+      if (!status) return;
+      status.textContent = message || "";
+      status.hidden = !message;
+      status.className = "upload-status" + (tone ? " upload-status-" + tone : "");
+    }
 
     function clearPreviews() {
       urls.forEach(function (url) { URL.revokeObjectURL(url); });
@@ -141,31 +173,320 @@
       preview.innerHTML = "";
     }
 
-    input.addEventListener("change", function () {
-      clearPreviews();
-      var files = Array.prototype.slice.call(input.files || []);
-      if (!files.length) return;
+    function isAllowedImage(file) {
+      return ALLOWED_EXTENSIONS.test(file.name || "");
+    }
 
-      files.slice(0, MAX_PREVIEWS).forEach(function (file) {
-        if (!/^image\//.test(file.type || "")) return;
-        var url = URL.createObjectURL(file);
+    function isGif(file) {
+      return GIF_EXTENSION.test(file.name || "") || file.type === "image/gif";
+    }
+
+    function updateSubmitState() {
+      if (!submitButton) return;
+      submitButton.disabled = processing || submitting;
+      submitButton.setAttribute("aria-busy", processing || submitting ? "true" : "false");
+      if (submitting) {
+        submitButton.textContent = "Uploading…";
+      } else if (!processing) {
+        submitButton.innerHTML = submitButtonOriginalHtml;
+      }
+    }
+
+    function buildPreviews(results) {
+      clearPreviews();
+      var shown = 0;
+      var validCount = 0;
+
+      results.forEach(function (result) {
+        if (!result.file || result.invalid) return;
+        validCount += 1;
+        if (shown >= MAX_PREVIEWS) return;
+
+        var url = URL.createObjectURL(result.file);
         urls.push(url);
         var item = document.createElement("div");
         item.className = "preview-item";
+        item.title = result.file.name;
+
         var img = document.createElement("img");
         img.src = url;
-        img.alt = file.name;
+        img.alt = result.file.name;
         item.appendChild(img);
+
+        var caption = document.createElement("span");
+        caption.className = "preview-caption";
+        if (result.changed) {
+          caption.textContent = formatBytes(result.originalSize) + " → " + formatBytes(result.file.size);
+        } else if (isGif(result.file)) {
+          caption.textContent = "GIF · " + formatBytes(result.file.size);
+        } else {
+          caption.textContent = formatBytes(result.file.size);
+        }
+        item.appendChild(caption);
         preview.appendChild(item);
+        shown += 1;
       });
 
-      if (files.length > MAX_PREVIEWS) {
+      if (validCount > MAX_PREVIEWS) {
         var more = document.createElement("div");
         more.className = "preview-item preview-more";
-        more.textContent = "+" + (files.length - MAX_PREVIEWS) + " more";
+        more.textContent = "+" + (validCount - MAX_PREVIEWS) + " more";
         preview.appendChild(more);
       }
+    }
+
+    function loadBitmap(file) {
+      if (window.createImageBitmap) {
+        return window.createImageBitmap(file).catch(function () {
+          return window.createImageBitmap(file, { imageOrientation: "from-image" });
+        });
+      }
+      return new Promise(function (resolve, reject) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () {
+          URL.revokeObjectURL(url);
+          resolve(img);
+        };
+        img.onerror = function () {
+          URL.revokeObjectURL(url);
+          reject(new Error("Could not read image"));
+        };
+        img.src = url;
+      });
+    }
+
+    function closeBitmap(bitmap) {
+      if (bitmap && typeof bitmap.close === "function") bitmap.close();
+    }
+
+    function optimizeImage(file) {
+      return loadBitmap(file).then(function (bitmap) {
+        var width = bitmap.width || bitmap.naturalWidth;
+        var height = bitmap.height || bitmap.naturalHeight;
+        if (!width || !height) {
+          closeBitmap(bitmap);
+          return { file: file, originalSize: file.size, failed: true };
+        }
+
+        var scale = Math.min(1, MAX_EDGE / Math.max(width, height));
+        var targetWidth = Math.max(1, Math.round(width * scale));
+        var targetHeight = Math.max(1, Math.round(height * scale));
+
+        var canvas = document.createElement("canvas");
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        var context = canvas.getContext("2d");
+        if (!context) {
+          closeBitmap(bitmap);
+          return { file: file, originalSize: file.size, failed: true };
+        }
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = "high";
+        context.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
+        closeBitmap(bitmap);
+
+        return new Promise(function (resolve) {
+          canvas.toBlob(resolve, "image/webp", WEBP_QUALITY);
+        }).then(function (blob) {
+          if (!blob || blob.type !== "image/webp" || blob.size >= file.size) {
+            return { file: file, originalSize: file.size, changed: false };
+          }
+          var outputName = (file.name || "image").replace(/\.[^.]+$/, "") + ".webp";
+          try {
+            var optimized = new File([blob], outputName, {
+              type: "image/webp",
+              lastModified: Date.now()
+            });
+            return {
+              file: optimized,
+              originalSize: file.size,
+              width: targetWidth,
+              height: targetHeight,
+              changed: true
+            };
+          } catch (error) {
+            return { file: file, originalSize: file.size, failed: true };
+          }
+        });
+      }).catch(function () {
+        return { file: file, originalSize: file.size, failed: true };
+      });
+    }
+
+    function finishSelection(selectedFiles, results, failedNames) {
+      var finalFiles = [];
+      var invalidNames = [];
+      var optimizedCount = 0;
+      var hasChanges = false;
+
+      results.forEach(function (result) {
+        if (result.invalid) {
+          invalidNames.push(result.file.name);
+          hasChanges = true;
+          return;
+        }
+        finalFiles.push(result.file);
+        if (result.changed) {
+          optimizedCount += 1;
+          hasChanges = true;
+        }
+      });
+
+      var replaced = false;
+      if (typeof DataTransfer === "function") {
+        try {
+          var transfer = new DataTransfer();
+          finalFiles.forEach(function (file) { transfer.items.add(file); });
+          input.files = transfer.files;
+          replaced = input.files.length === finalFiles.length;
+        } catch (error) {
+          replaced = false;
+        }
+      }
+
+      var filesToCheck = replaced ? finalFiles : selectedFiles;
+      var blocking = [];
+      if (invalidNames.length) {
+        blocking.push(
+          "Unsupported image file" + (invalidNames.length === 1 ? "" : "s") + ": " +
+          invalidNames.join(", ") + ". Use JPG, PNG, WebP or GIF."
+        );
+      }
+      filesToCheck.forEach(function (file) {
+        if (file.size > MAX_IMAGE_BYTES) {
+          blocking.push(
+            file.name + " is " + formatBytes(file.size) +
+            ", over the 15 MB per-image limit. Choose a smaller file or resize it first."
+          );
+        }
+      });
+      blockingError = blocking.join(" ");
+
+      var previewResults = replaced
+        ? results
+        : selectedFiles.map(function (file) {
+            return { file: file, invalid: !isAllowedImage(file) };
+          });
+      buildPreviews(previewResults);
+
+      if (blockingError) {
+        setStatus(blockingError, "error");
+        return;
+      }
+      if (!filesToCheck.length) {
+        setStatus("");
+        return;
+      }
+
+      var totalBytes = filesToCheck.reduce(function (sum, file) {
+        return sum + file.size;
+      }, 0);
+      var appliedOptimizations = replaced ? optimizedCount : 0;
+      var message = "Ready to upload " + filesToCheck.length + " image" +
+        (filesToCheck.length === 1 ? "" : "s") + " (" + formatBytes(totalBytes) + " total";
+      if (appliedOptimizations) message += ", " + appliedOptimizations + " optimized";
+      message += ").";
+      if (!replaced && optimizedCount) {
+        message += " This browser could not swap in the optimized copies, so the original files will be uploaded.";
+      }
+      if (failedNames.length) {
+        message += " Could not optimize " + failedNames.join(", ") +
+          "; the original will be uploaded and checked by the server.";
+      }
+      if (hasChanges && replaced) {
+        message += " Large images are resized and converted to WebP where it reduces size.";
+      }
+      setStatus(message, appliedOptimizations ? "success" : "info");
+    }
+
+    input.addEventListener("change", function () {
+      generation += 1;
+      var token = generation;
+      processing = false;
+      blockingError = "";
+      clearPreviews();
+      var files = Array.prototype.slice.call(input.files || []);
+      if (!files.length) {
+        setStatus("");
+        updateSubmitState();
+        return;
+      }
+
+      if (files.length > MAX_IMAGES) {
+        buildPreviews(files.map(function (file) { return { file: file }; }));
+        blockingError = "Please choose at most " + MAX_IMAGES + " images per upload.";
+        setStatus(blockingError, "error");
+        updateSubmitState();
+        return;
+      }
+
+      processing = true;
+      setStatus("Optimizing images…", "info");
+      updateSubmitState();
+
+      var results = [];
+      var failedNames = [];
+      var chain = Promise.resolve();
+
+      files.forEach(function (file) {
+        chain = chain.then(function () {
+          if (token !== generation) return null;
+          if (!isAllowedImage(file)) {
+            results.push({ file: file, invalid: true });
+            return null;
+          }
+          if (isGif(file)) {
+            results.push({ file: file, originalSize: file.size });
+            return null;
+          }
+          return optimizeImage(file).then(function (result) {
+            if (token !== generation) return;
+            if (result.failed) failedNames.push(file.name);
+            results.push(result);
+          });
+        });
+      });
+
+      chain.then(function () {
+        if (token !== generation) return;
+        processing = false;
+        finishSelection(files, results, failedNames);
+        updateSubmitState();
+      }).catch(function () {
+        if (token !== generation) return;
+        processing = false;
+        blockingError = "Could not prepare the selected images. Try choosing them again.";
+        setStatus(blockingError, "error");
+        updateSubmitState();
+      });
     });
+
+    if (form) {
+      form.addEventListener("submit", function (event) {
+        if (processing) {
+          event.preventDefault();
+          setStatus("Please wait while your images finish optimizing…", "info");
+          return;
+        }
+        if (blockingError) {
+          event.preventDefault();
+          setStatus(blockingError, "error");
+          return;
+        }
+        if (submitting) {
+          event.preventDefault();
+          return;
+        }
+        submitting = true;
+        updateSubmitState();
+      });
+
+      window.addEventListener("pageshow", function () {
+        submitting = false;
+        updateSubmitState();
+      });
+    }
 
     window.addEventListener("pagehide", clearPreviews);
   }
@@ -351,7 +672,8 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-carousel]"), initCarousel);
     initImagePicker(
       document.getElementById("id_images"),
-      document.getElementById("image-preview")
+      document.getElementById("image-preview"),
+      document.getElementById("image-status")
     );
     initProjectFile(
       document.getElementById("id_project_file"),
