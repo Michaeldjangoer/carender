@@ -201,7 +201,7 @@
 
         <div class="action-row" style="margin-top: 22px;">
           {% if user.is_authenticated %}
-            <form method="post" action="{% url 'post_like' pk=post.pk %}">
+            <form method="post" action="{% url 'post_like' pk=post.pk %}" data-like-form data-like-url="{% url 'post_like' pk=post.pk %}">
               {% csrf_token %}
               <button type="submit"
                       class="btn btn-like{% if liked %} is-liked{% endif %}"
@@ -211,9 +211,9 @@
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 21s-7.4-4.5-10-9.1A5.7 5.7 0 0 1 12 5.5a5.7 5.7 0 0 1 10 6.4C19.4 16.5 12 21 12 21Z"/>
                 </svg>
-                {% if liked %}Liked{% else %}Like{% endif %}
+                <span data-like-label>{% if liked %}Liked{% else %}Like{% endif %}</span>
                 <span aria-hidden="true">·</span>
-                <span>{{ like_count }}</span>
+                <span data-like-count>{{ like_count }}</span>
               </button>
             </form>
           {% else %}

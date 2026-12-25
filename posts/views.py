@@ -1,12 +1,13 @@
 import mimetypes
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, RequestDataTooBig
 from django.core.paginator import Page, Paginator
 from django.db.models import Count, Q
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
@@ -29,7 +30,7 @@ from marketplace.access import (
 from .access import can_view_post, visible_posts
 from .forms import CommentForm, PostForm
 from .models import Comment, Like, Post
-from .utils import delete_post_files
+from .utils import UPLOAD_TOO_LARGE_MESSAGE, delete_post_files
 
 POSTS_PER_PAGE = 12
 GALLERY_3D_PER_PAGE = 12
@@ -277,28 +278,50 @@ def post_detail(request, pk):
 @login_required
 @rate_limit("upload")
 def post_create(request):
+    upload_error = ""
     if request.method == "POST":
-        form = PostForm(request.POST, request.FILES, user=request.user)
-        if form.is_valid():
-            post = form.save(commit=False)
-            post.author = request.user
-            post.save()
-            form.save_images(post)
-            if post.is_draft:
-                messages.success(
-                    request, "Draft saved. Only you can see it until you publish."
-                )
-            else:
-                messages.success(request, "Your post is live in the gallery!")
-            return redirect("post_detail", pk=post.pk)
+        try:
+            form = PostForm(request.POST, request.FILES, user=request.user)
+        except RequestDataTooBig:
+            form = PostForm(user=request.user)
+            upload_error = UPLOAD_TOO_LARGE_MESSAGE
+        else:
+            if form.is_valid():
+                post = form.save(commit=False)
+                post.author = request.user
+                post.save()
+                form.save_images(post)
+                if post.is_draft:
+                    message = "Draft saved. Only you can see it until you publish."
+                else:
+                    message = "Your post is live in the gallery!"
+                if (
+                    not post.project_file
+                    and not post.external_url
+                    and (
+                        post.kind == Post.Kind.FILE
+                        or post.kind in Post.VISUAL_KINDS
+                    )
+                ):
+                    message += (
+                        " You can add a project file later by editing this post."
+                    )
+                messages.success(request, message)
+                return redirect("post_detail", pk=post.pk)
     else:
         form = PostForm(user=request.user)
 
-    return render(
-        request,
-        "posts/post_create.html",
-        {"form": form, "submit_label": "Publish post"},
-    )
+    context = {
+        "form": form,
+        "submit_label": "Publish post",
+        "debug": settings.DEBUG,
+    }
+    if upload_error:
+        context["upload_error"] = upload_error
+    response = render(request, "posts/post_create.html", context)
+    if upload_error:
+        response.status_code = 413
+    return response
 
 
 @login_required
@@ -315,39 +338,48 @@ def post_edit(request, pk):
     if post.author_id != request.user.id:
         raise PermissionDenied("You can only edit your own posts.")
 
+    upload_error = ""
     if request.method == "POST":
         old_project_file = post.project_file.name if post.project_file else ""
         old_project_file_storage = (
             post.project_file.storage if post.project_file else None
         )
-        form = PostForm(request.POST, request.FILES, instance=post, user=request.user)
-        if form.is_valid():
-            post = form.save(commit=False)
-            post.save()
-            if old_project_file and old_project_file != post.project_file.name:
-                old_project_file_storage.delete(old_project_file)
-            form.save_images(post)
-            if post.is_draft:
-                messages.success(
-                    request, "Draft saved. Only you can see it until you publish."
-                )
-            else:
-                messages.success(request, "Post updated.")
-            return redirect("post_detail", pk=post.pk)
+        try:
+            form = PostForm(request.POST, request.FILES, instance=post, user=request.user)
+        except RequestDataTooBig:
+            form = PostForm(instance=post, user=request.user)
+            upload_error = UPLOAD_TOO_LARGE_MESSAGE
+        else:
+            if form.is_valid():
+                post = form.save(commit=False)
+                post.save()
+                if old_project_file and old_project_file != post.project_file.name:
+                    old_project_file_storage.delete(old_project_file)
+                form.save_images(post)
+                if post.is_draft:
+                    messages.success(
+                        request, "Draft saved. Only you can see it until you publish."
+                    )
+                else:
+                    messages.success(request, "Post updated.")
+                return redirect("post_detail", pk=post.pk)
     else:
         form = PostForm(instance=post, user=request.user)
 
-    return render(
-        request,
-        "posts/post_create.html",
-        {
-            "form": form,
-            "post": post,
-            "existing_images": list(post.images.all()),
-            "submit_label": "Save changes",
-            "is_edit": True,
-        },
-    )
+    context = {
+        "form": form,
+        "post": post,
+        "existing_images": list(post.images.all()),
+        "submit_label": "Save changes",
+        "is_edit": True,
+        "debug": settings.DEBUG,
+    }
+    if upload_error:
+        context["upload_error"] = upload_error
+    response = render(request, "posts/post_create.html", context)
+    if upload_error:
+        response.status_code = 413
+    return response
 
 
 @login_required
@@ -418,10 +450,26 @@ def post_like(request, pk):
     post = get_object_or_404(visible_posts(request.user).select_related("project"), pk=pk)
     like, created = Like.objects.get_or_create(user=request.user, post=post)
     if created:
-        messages.success(request, "You liked this design.")
+        message = "You liked this design."
+        messages.success(request, message)
     else:
         like.delete()
-        messages.info(request, "Like removed.")
+        message = "Like removed."
+        messages.info(request, message)
+
+    wants_json = (
+        request.headers.get("x-requested-with") == "XMLHttpRequest"
+        or "application/json" in request.headers.get("accept", "")
+    )
+    if wants_json:
+        return JsonResponse(
+            {
+                "liked": created,
+                "like_count": post.likes.count(),
+                "message": message,
+                "redirect_url": reverse("post_detail", kwargs={"pk": post.pk}),
+            }
+        )
     return redirect("post_detail", pk=post.pk)
 
 

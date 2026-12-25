@@ -13,7 +13,7 @@ from django.core.files.storage import default_storage
 from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -207,6 +207,31 @@ class LikeTests(MediaTestCase):
         response = self.client.get(reverse("post_like", args=[self.post.pk]))
         self.assertEqual(response.status_code, 405)
 
+    def test_detail_renders_exact_like_url_and_ajax_toggle_returns_json(self):
+        self.client.force_login(self.user)
+        detail_url = reverse("post_detail", args=[self.post.pk])
+        like_url = reverse("post_like", args=[self.post.pk])
+
+        detail = self.client.get(detail_url)
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, f'data-like-url="{like_url}"')
+        self.assertContains(detail, f'action="{like_url}"')
+        self.assertContains(detail, "data-like-label")
+        self.assertContains(detail, "data-like-count")
+        self.assertNotContains(detail, 'data-like-url="like/')
+
+        response = self.client.post(
+            like_url,
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data["liked"])
+        self.assertEqual(data["like_count"], 1)
+        self.assertEqual(data["redirect_url"], detail_url)
+        self.assertEqual(Like.objects.count(), 1)
+
 
 class CreatePostTests(MediaTestCase):
     @classmethod
@@ -362,6 +387,85 @@ class CreatePostTests(MediaTestCase):
         post = Post.objects.get()
         self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
         self.assertFalse(post.project_file)
+
+    def test_create_render3d_with_image_only_succeeds_and_notes_later_project_file(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("post_create"),
+            {
+                "kind": Post.Kind.RENDER_3D,
+                "title": "Image only render",
+                "description": "No project file yet.",
+                "images": [make_image("render.png")],
+            },
+            follow=True,
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.kind, Post.Kind.RENDER_3D)
+        self.assertEqual(post.images.count(), 1)
+        self.assertFalse(post.project_file)
+        self.assertContains(response, "add a project file later by editing this post")
+
+    @override_settings(MAX_PROJECT_FILE_SIZE=2 * 1024 * 1024)
+    def test_project_file_over_limit_returns_clear_form_error(self):
+        self.client.force_login(self.user)
+        oversized = SimpleUploadedFile(
+            "too_big.blend",
+            b"x" * (2 * 1024 * 1024 + 1),
+            content_type="application/octet-stream",
+        )
+        response = self.client.post(
+            reverse("post_create"),
+            {
+                "kind": Post.Kind.FILE,
+                "title": "Huge blend",
+                "project_file": oversized,
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Project files must be 2 MB or smaller.")
+        self.assertEqual(Post.objects.count(), 0)
+
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=1024)
+    def test_oversized_form_post_returns_413_with_readable_message(self):
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("post_create"),
+            {
+                "kind": Post.Kind.RENDER_3D,
+                "title": "x" * 4096,
+                "description": "",
+                "images": [make_image()],
+            },
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertContains(
+            response, "too large for the server to accept", status_code=413
+        )
+        self.assertEqual(Post.objects.count(), 0)
+
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=1024)
+    def test_oversized_post_with_csrf_middleware_returns_413_page(self):
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.user)
+        page = csrf_client.get(reverse("post_create"))
+        token = page.cookies["csrftoken"].value
+        response = csrf_client.post(
+            reverse("post_create"),
+            {
+                "kind": Post.Kind.RENDER_3D,
+                "title": "x" * 4096,
+                "description": "",
+                "images": [make_image()],
+            },
+            HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertContains(
+            response, "too large for the server to accept", status_code=413
+        )
+        self.assertEqual(Post.objects.count(), 0)
 
     def test_missing_images_is_rejected(self):
         self.client.force_login(self.user)
@@ -822,11 +926,33 @@ class PostKindCreateTests(MediaTestCase):
         self.assertContains(detail, f'href="{url}"')
         self.assertContains(detail, 'rel="noopener noreferrer"')
 
+    def test_file_kind_with_images_only_succeeds_and_notes_later_project_file(self):
+        self.client.force_login(self.maya)
+        response = self.post_create(
+            {
+                "kind": "file",
+                "title": "Preview images first",
+                "images": [make_image("preview.png")],
+            }
+        )
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(post.kind, Post.Kind.FILE)
+        self.assertEqual(post.images.count(), 1)
+        self.assertFalse(post.project_file)
+
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, post.images.first().image.url)
+
     def test_file_requires_file_or_external_link(self):
         self.client.force_login(self.maya)
         response = self.post_create({"kind": "file", "title": "Empty file"})
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Upload a project file or paste an external download link.")
+        self.assertContains(
+            response,
+            "Upload a project file, paste an external download link, or choose at least one image.",
+        )
+        self.assertContains(response, "add a project file later by editing the post")
         self.assertEqual(Post.objects.count(), 0)
 
     def test_file_rejects_non_http_external_url(self):
@@ -1076,6 +1202,36 @@ class PostEditDeleteTests(MediaTestCase):
         detail = self.client.get(reverse("post_detail", args=[self.post.pk]))
         self.assertContains(detail, "Updated title")
         self.assertContains(detail, "1 / 2")
+
+    def test_edit_adds_project_file_to_post_with_images_only(self):
+        self.client.force_login(self.maya)
+        post = Post.objects.create(
+            author=self.maya,
+            kind=Post.Kind.FILE,
+            title="Add blend later",
+        )
+        PostImage.objects.create(post=post, image=make_image("preview.png"), order=0)
+        blend = SimpleUploadedFile("added.blend", b"BLEND-ADDED")
+        self.assertLess(blend.size, settings.MAX_PROJECT_FILE_SIZE)
+
+        response = self.client.post(
+            reverse("post_edit", args=[post.pk]),
+            {
+                "kind": Post.Kind.FILE,
+                "title": "Add blend later",
+                "description": "",
+                "project_file": blend,
+            },
+        )
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        post.refresh_from_db()
+        self.assertTrue(post.project_file.name.endswith(".blend"))
+        self.assertEqual(post.project_file_name, "added.blend")
+        self.assertTrue(post.project_file.storage.exists(post.project_file.name))
+        self.assertEqual(post.images.count(), 1)
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, "Download Project File")
+        self.assertContains(detail, "added.blend")
 
     def test_edit_visual_keeps_existing_images_without_new_upload(self):
         self.client.force_login(self.maya)

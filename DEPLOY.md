@@ -20,7 +20,11 @@ database), and rotate any secret that is accidentally exposed.
   - runs `python manage.py collectstatic --noinput` (served by WhiteNoise)
   - runs `python manage.py migrate --noinput`
 - **Start command:**
-  `gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120`
+  `gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --timeout 300 --graceful-timeout 60`
+  - `--workers 1` fits Render's free 512 MB RAM instance; `--timeout 300` and
+    `--graceful-timeout 60` give slow image/project uploads time to finish. Render's own
+    proxy can still close a very large/slow POST before Gunicorn sees it, so upload images
+    and project files separately (see "Render free tier" below).
 - **Settings:** `build.sh` forces `DJANGO_SETTINGS_MODULE=cdsm.settings.production` and
   `DJANGO_DEBUG=0`; `DEBUG`/`DJANGO_DEBUG` values `0`/`false` also select production.
   Production is fail-closed: it will not start without a unique 50+ character
@@ -34,12 +38,38 @@ database), and rotate any secret that is accidentally exposed.
   `/post/<id>/model/`. Leave `DJANGO_SERVE_MEDIA` off only when a CDN/object storage
   serves media directly.
 
+## Render free tier: cold starts, uploads and uptime pings
+
+- **Cold starts / "SERVICE WAKING UP":** Free web services spin down after 15 minutes of
+  inactivity. The first request can take 30-60+ seconds or briefly return 503 / `net::ERR`
+  while Render starts the instance. This is Render's free-tier behavior, not a Django bug.
+- **Large or slow POSTs:** Render's proxy may cut off a large or slow upload before it reaches
+  Gunicorn (`ERR_HTTP2_PROTOCOL_ERROR`, "Secure Connection Failed", `net::ERR`, or no request in
+  Render logs). The Gunicorn command above gives requests more time, but the proxy limit still
+  applies. **Upload images and the project file separately:** publish the post with images
+  first, then open **Edit post** and add the `.blend`/project file. Creating a `3D File` post
+  with only images is also allowed; the UI notes that the project file can be added later.
+- **Server-side upload limits:** `DATA_UPLOAD_MAX_MEMORY_SIZE=250 MB`,
+  `FILE_UPLOAD_MAX_MEMORY_SIZE=10 MB`, `DATA_UPLOAD_MAX_NUMBER_FIELDS=1000`,
+  `MAX_PROJECT_FILE_SIZE=200 MB`, `MAX_IMAGE_SIZE=15 MB` (max 10 images per upload).
+  Oversized form posts return a clear 413 page/form error instead of a generic 400, but the
+  upload must still pass Render's proxy.
+- **Recommended free uptime ping:** Use a free external monitor such as **cron-job.org** or
+  **UptimeRobot** to send a `GET https://carender.onrender.com/` every 5-10 minutes to keep the
+  free instance warm and reduce cold-start failures. Ping a simple public page (gallery/home)
+  with a 60s+ timeout; do not ping upload or login endpoints. This is only a workaround: free
+  monitors have their own quotas, and Render can still restart the service. Pings do not fix
+  proxy upload cutoffs or ephemeral disk loss.
+- **Chunked/resumable uploads are future work (phase C4.5/C5).** Until then, split image and
+  project-file uploads as above, or use a paid instance with a persistent disk or object storage.
+
 ## Before you start
 
 1. Push `main` to `https://github.com/Michaeldjangoer/carender` (Render deploys from GitHub).
-2. Create a **Render PostgreSQL** instance: Dashboard → **New → Postgres**. Choose a
-   region and plan, create it, then copy its **Internal Database URL** (or External URL
-   if connecting from outside Render). It starts with `postgres://`.
+2. Either use **Option A (Blueprint)**, which creates the PostgreSQL database for you, or for
+   **Option B (manual)** create a **Render PostgreSQL** instance: Dashboard → **New → Postgres**.
+   Choose a region and plan, create it, then copy its **Internal Database URL** (same region as the
+   web service). It starts with `postgresql://`.
 3. Decide where uploads will live. Render's free web instance has an ephemeral disk, so
    uploaded files disappear on every deploy/restart. For real content:
    - **Paid Render Disk (simplest):** attach a disk mounted at `/var/data` (requires a
@@ -55,26 +85,24 @@ database), and rotate any secret that is accidentally exposed.
 
 1. In Render: **New → Blueprint**.
 2. Connect GitHub and select `Michaeldjangoer/carender` (branch `main`).
-3. Render reads `render.yaml` and shows the `carender` web service. When prompted, paste the
-   PostgreSQL **Internal Database URL** into `DATABASE_URL`. Leave optional prompts
-   (`REDIS_URL`, `CELERY_BROKER_URL`, `DJANGO_MEDIA_ROOT`) blank unless you are using
-   them.
-4. Click **Apply**. Render creates the service and starts the first build.
-5. Check the service URL. The blueprint defaults to `https://carender.onrender.com`. If the
-   service got a different hostname (Render hostnames are globally unique), open
-   **Environment** and set:
-   - `ALLOWED_HOSTS=<your-host>.onrender.com` — comma-separated, no scheme, no `*`.
-     (`.onrender.com` is added automatically, so `carender.onrender.com` and other
-     `*.onrender.com` hosts work without extra entries.)
-   - `CSRF_TRUSTED_ORIGINS=https://<your-host>.onrender.com` — optional for simple
-     same-host deploys, required if you add custom domains or see CSRF errors.
-   Save; Render redeploys automatically. If you later add a custom domain, add it to
-   both values too (comma-separated: e.g. `carender.onrender.com,yourdomain.com` and
-   `https://carender.onrender.com,https://yourdomain.com`).
+3. Render reads `render.yaml` and shows the `carender-db` **PostgreSQL** database and the
+   `carender` web service. `DATABASE_URL` is wired automatically via `fromDatabase`; no manual
+   connection string is needed. Leave optional prompts (`REDIS_URL`, `CELERY_BROKER_URL`,
+   `DJANGO_MEDIA_ROOT`) blank unless you are using them.
+4. Click **Apply**. Render creates the database and service and starts the first build.
+5. Check the service URL. The blueprint targets `https://carender.onrender.com` and trusts
+   `https://*.onrender.com` for CSRF; `.onrender.com` is accepted in `ALLOWED_HOSTS`
+   automatically. If you attach a custom domain, open **Environment** and add it to both:
+   - `ALLOWED_HOSTS=carender.onrender.com,yourdomain.com` — comma-separated, no scheme, no `*`.
+   - `CSRF_TRUSTED_ORIGINS=https://carender.onrender.com,https://*.onrender.com,https://yourdomain.com`.
+   Save; Render redeploys automatically.
 6. Watch the deploy log until `check --deploy` reports no issues, `collectstatic` and
    `migrate` finish, and Gunicorn is listening.
 7. Create the Django admin user: service → **Shell** →
    `python manage.py createsuperuser`.
+8. **Free plan caveat:** Free Render Postgres databases expire 30 days after creation and Free
+   web services spin down after 15 minutes of inactivity. Upgrade the database plan before expiry
+   to keep data; `migrate` rebuilds the schema automatically on later deploys.
 
 ## Option B — connect an existing Render service
 
@@ -82,7 +110,7 @@ database), and rotate any secret that is accidentally exposed.
    - **Repository:** `Michaeldjangoer/carender`, branch `main`
    - **Build Command:** `bash build.sh`
    - **Start Command:**
-     `gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120`
+     `gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --timeout 300 --graceful-timeout 60`
 2. **Environment** → add the required variables:
 
    | Variable | Value |
@@ -155,5 +183,8 @@ These are not required for the site to start, but production background tasks ne
 | `403 CSRF verification failed` on forms | Set `CSRF_TRUSTED_ORIGINS=https://<exact-host>` (and any custom domain). |
 | Uploaded images 404 or disappear after deploy | On the free plan the disk is ephemeral. Attach a disk and set `DJANGO_MEDIA_ROOT`, or configure object storage; ensure `DJANGO_SERVE_MEDIA=true` when Django serves media. |
 | Images still 404 after pointing `DJANGO_MEDIA_ROOT` at the disk | Files uploaded before the change lived in the old root; upload them again. |
+| `ERR_HTTP2_PROTOCOL_ERROR`, "Secure Connection Failed", 503 or "SERVICE WAKING UP" during upload | Render free tier cold start or proxy timeout. Wait and retry; upload images and the project file separately (add the project file with **Edit post**). Use a 5-10 minute uptime ping; see "Render free tier" above. |
+| "This upload is too large..." / HTTP 413 on upload | Request exceeded the server upload limits (`DATA_UPLOAD_MAX_MEMORY_SIZE` / field limits) or a file exceeded `MAX_PROJECT_FILE_SIZE`/`MAX_IMAGE_SIZE`. Split images and project file or use smaller files; chunked upload is future phase C4.5/C5. |
+| Like button returns 405/`net::ERR` or posts to the wrong URL | Hard-refresh the post page so the current `app.js` loads; the form posts to its server-rendered `data-like-url` with `X-CSRFToken`. |
 | Project-file download returns 403 | Expected when the file is sold through a marketplace listing and the requester is not the seller or a buyer. |
 | Purchase receipts never arrive | Configure `DJANGO_EMAIL_*` and run a Celery worker with Redis. |

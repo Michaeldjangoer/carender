@@ -118,7 +118,7 @@ class PostForm(forms.ModelForm):
             "body": "Markdown is supported: headings, lists, links, code blocks and tables. HTML is sanitized.",
             "video_url": "External video link only (YouTube, Vimeo, etc.). Must start with http:// or https://.",
             "external_url": "Link to an external 3D file or download, e.g. 3DSky. Must start with http:// or https://.",
-            "project_file": ".blend, .fbx, .obj, .glb, .zip and more — up to 200 MB.",
+            "project_file": ".blend, .fbx, .obj, .glb, .zip and more - up to 200 MB. Images and the project file can be uploaded separately; you can add or replace the project file later by editing the post.",
             "is_draft": "Leave unchecked to publish now: published posts appear in the gallery, search and your profile. Checked drafts are hidden from everyone else and can be published later from Edit post.",
         }
         widgets = {
@@ -246,10 +246,17 @@ class PostForm(forms.ModelForm):
                 if not video_url:
                     self.add_error("video_url", "Please paste a link to the video.")
             elif kind == Post.Kind.FILE:
-                if not project_file and not external_url:
+                if (
+                    not project_file
+                    and not external_url
+                    and not images
+                    and existing_images < 1
+                ):
                     self.add_error(
                         "external_url",
-                        "Upload a project file or paste an external download link.",
+                        "Upload a project file, paste an external download link, or "
+                        "choose at least one image. You can add a project file later "
+                        "by editing the post.",
                     )
 
         # Fields that do not belong to the chosen kind are stored empty.

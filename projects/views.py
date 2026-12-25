@@ -1,6 +1,7 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, RequestDataTooBig
 from django.core.paginator import Paginator
 from django.db.models import Count, Max, Prefetch
 from django.http import Http404
@@ -10,7 +11,7 @@ from cdsm.ratelimit import rate_limit
 from posts.access import can_view_project, visible_posts, visible_projects
 from posts.forms import PostForm
 from posts.models import Post
-from posts.utils import delete_post_files
+from posts.utils import UPLOAD_TOO_LARGE_MESSAGE, delete_post_files
 
 from .forms import ProjectForm
 from .models import Project
@@ -93,41 +94,59 @@ def project_add_item(request, slug):
     if project.owner_id != request.user.id:
         raise PermissionDenied("You can only add items to your own projects.")
 
+    upload_error = ""
     if request.method == "POST":
-        form = PostForm(
-            request.POST,
-            request.FILES,
-            user=request.user,
-            locked_project=project,
-        )
-        if form.is_valid():
-            post = form.save(commit=False)
-            post.author = request.user
-            post.project = project
-            highest = project.items.aggregate(Max("order_in_project"))["order_in_project__max"]
-            post.order_in_project = 0 if highest is None else highest + 1
-            post.save()
-            form.save_images(post)
-            if post.is_draft:
-                messages.success(
-                    request,
-                    "Draft item saved to the project. Only you can see it until you publish.",
-                )
-            else:
-                messages.success(request, "Item added to the project.")
-            return redirect(project.get_absolute_url())
+        try:
+            form = PostForm(
+                request.POST,
+                request.FILES,
+                user=request.user,
+                locked_project=project,
+            )
+        except RequestDataTooBig:
+            form = PostForm(user=request.user, locked_project=project)
+            upload_error = UPLOAD_TOO_LARGE_MESSAGE
+        else:
+            if form.is_valid():
+                post = form.save(commit=False)
+                post.author = request.user
+                post.project = project
+                highest = project.items.aggregate(Max("order_in_project"))["order_in_project__max"]
+                post.order_in_project = 0 if highest is None else highest + 1
+                post.save()
+                form.save_images(post)
+                if post.is_draft:
+                    message = (
+                        "Draft item saved to the project. Only you can see it until you publish."
+                    )
+                else:
+                    message = "Item added to the project."
+                if (
+                    not post.project_file
+                    and not post.external_url
+                    and (
+                        post.kind == Post.Kind.FILE
+                        or post.kind in Post.VISUAL_KINDS
+                    )
+                ):
+                    message += " You can add a project file later by editing this post."
+                messages.success(request, message)
+                return redirect(project.get_absolute_url())
     else:
         form = PostForm(user=request.user, locked_project=project)
 
-    return render(
-        request,
-        "posts/post_create.html",
-        {
-            "form": form,
-            "project": project,
-            "submit_label": "Add to project",
-        },
-    )
+    context = {
+        "form": form,
+        "project": project,
+        "submit_label": "Add to project",
+        "debug": settings.DEBUG,
+    }
+    if upload_error:
+        context["upload_error"] = upload_error
+    response = render(request, "posts/post_create.html", context)
+    if upload_error:
+        response.status_code = 413
+    return response
 
 
 @login_required

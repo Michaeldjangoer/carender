@@ -37,9 +37,12 @@
         {% endif %}
       </div>
 
-      <form method="post" enctype="multipart/form-data" novalidate data-post-form>
+      <form method="post" enctype="multipart/form-data" novalidate data-post-form data-debug="{% if debug %}true{% else %}false{% endif %}">
         {% csrf_token %}
 
+        {% if upload_error %}
+          <div class="form-errors" role="alert">{{ upload_error }}</div>
+        {% endif %}
         {% if form.non_field_errors %}
           <div class="form-errors">{{ form.non_field_errors }}</div>
         {% endif %}
@@ -83,7 +86,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-9 9"/></svg>
             </span>
             <strong>Choose images</strong>
-            <span>Click to pick one or several files. JPG, PNG, WebP or GIF, up to 10 files and 15 MB each. Large images are resized and converted to WebP in your browser before upload.</span>
+            <span>Click to pick one or several files. JPG, PNG, WebP or GIF, up to 10 files and 15 MB each. Large images are resized and converted to WebP in your browser before upload. You can upload images and the project file separately.</span>
           </label>
           {% if form.images.help_text %}<div class="helptext">{{ form.images.help_text }}</div>{% endif %}
           {{ form.images.errors }}
@@ -106,7 +109,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
             </span>
             <strong>Choose a project file</strong>
-            <span id="project-file-name">{% if post.project_file %}{{ post.project_file_name }} — choose a new file to replace it, or use .blend, .fbx, .obj, .glb, .zip and more up to 200 MB{% else %}.blend, .fbx, .obj, .glb, .zip and more — up to 200 MB{% endif %}</span>
+            <span id="project-file-name">{% if post.project_file %}{{ post.project_file_name }} - choose a new file to replace it, or use .blend, .fbx, .obj, .glb, .zip and more up to 200 MB{% else %}.blend, .fbx, .obj, .glb, .zip and more - up to 200 MB. Add it later via Edit post if you prefer to upload images first{% endif %}</span>
           </label>
           {% if form.project_file.help_text %}<div class="helptext">{{ form.project_file.help_text }}</div>{% endif %}
           {{ form.project_file.errors }}

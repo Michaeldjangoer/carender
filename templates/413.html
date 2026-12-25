@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}Upload too large - Carender{% endblock %}
+
+{% block content %}
+  <section class="empty-state glass">
+    <span class="eyebrow">413 - Payload too large</span>
+    <h1>This upload is too large</h1>
+    <p>{{ message }}</p>
+    <p>Go back to the form and try again with smaller files or in separate steps.</p>
+    <a class="btn btn-primary" href="{% url 'gallery' %}">Back to Gallery</a>
+  </section>
+{% endblock %}

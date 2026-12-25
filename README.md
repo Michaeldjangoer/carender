@@ -666,7 +666,11 @@ Settings are split into `cdsm/settings/base.py` (shared), `development.py` (loca
 
 Upload limits live in `cdsm/settings/base.py`:
 `MAX_PROJECT_FILE_SIZE` (200 MB), `MAX_IMAGE_SIZE` (15 MB per image, max 10 per upload),
-`MAX_AVATAR_SIZE` (2 MB) and `MAX_RESUME_SIZE` (5 MB).
+`MAX_AVATAR_SIZE` (2 MB) and `MAX_RESUME_SIZE` (5 MB), plus Django's request limits
+`DATA_UPLOAD_MAX_MEMORY_SIZE=250 MB`, `FILE_UPLOAD_MAX_MEMORY_SIZE=10 MB` and
+`DATA_UPLOAD_MAX_NUMBER_FIELDS=1000`. On Render's free tier, upload images and the project
+file separately (add the project file later via **Edit post**) to avoid proxy timeouts; see
+`DEPLOY.md`.
 
 ### Switching to PostgreSQL
 
@@ -688,24 +692,25 @@ See `DEPLOY.md` for the exact Render setup runbook.
 The repo is ready for Render:
 
 1. Push the project to GitHub.
-2. In Render: **New → Blueprint**, select the repository. Render reads `render.yaml`, generates a
-   secret key, installs dependencies (`redis` and `celery` are in `requirements.txt`), runs
-   `collectstatic` and `migrate`, and starts Gunicorn using production settings
-   (`wsgi.py` defaults to `cdsm.settings.production`, `build.sh` forces production settings, and
+2. In Render: **New → Blueprint**, select the repository. Render reads `render.yaml`, creates the
+   `carender-db` PostgreSQL database and the `carender` web service, wires `DATABASE_URL` from the
+   database automatically, generates a secret key, installs dependencies, runs `collectstatic` and
+   `migrate`, and starts Gunicorn using production settings (`wsgi.py` defaults to
+   `cdsm.settings.production`, `build.sh` forces production settings, and
    `DJANGO_DEBUG=0`/`DEBUG=0` selects it for management commands). The blueprint targets
-   `carender.onrender.com`, automatically accepts `.onrender.com`, and enables
-   `DJANGO_SERVE_MEDIA=true`; if Render assigns a different hostname or you attach a custom
-   domain, update `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` to include it.
-3. **Required:** create a Render **PostgreSQL** instance and set `DATABASE_URL` to its connection
-   string on the service (the blueprint exposes `DATABASE_URL` as a manually supplied value). The
-   production settings refuse to start without it.
+   `carender.onrender.com`, automatically accepts `.onrender.com`, trusts `https://*.onrender.com`
+   for CSRF, and enables `DJANGO_SERVE_MEDIA=true`; if you attach a custom domain, add it to
+   `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` too.
+3. Render's **Free Postgres** database expires 30 days after creation (and free web services spin
+   down after 15 minutes of inactivity). Upgrade the database plan before expiry if you need it to
+   persist; the database schema is recreated automatically by `migrate` on each deploy.
 4. After the first deploy, open the Render Shell and create an admin user:
    `python manage.py createsuperuser`.
 
 Or create the Web Service manually:
 
 - **Build command:** `bash build.sh`
-- **Start command:** `gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120`
+- **Start command:** `gunicorn cdsm.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --timeout 300 --graceful-timeout 60`
 
 **Optional Redis cache/sessions.** Create a Render Redis instance and set `REDIS_URL` (or
 `CACHE_URL`) to its connection string. Sessions switch to `cached_db`, gallery/marketplace query
@@ -725,10 +730,12 @@ starts; development runs tasks eagerly with no worker.
 **Important — persistent storage.** Render's free instance has an ephemeral filesystem, so uploaded
 media and any local `db.sqlite3` disappear whenever the service redeploys or restarts. For real use:
 
-- Create a Render **PostgreSQL** instance and set `DATABASE_URL` to its connection string (required
-  by production settings). If you explicitly prefer SQLite on a persistent disk, set
-  `DATABASE_URL=sqlite:////var/data/db.sqlite3` (four slashes for an absolute path). Note that
-  PostgreSQL is recommended for concurrent production traffic.
+- The Blueprint creates a Render **PostgreSQL** database (`carender-db`) and supplies `DATABASE_URL`
+  automatically; production settings require it. If you create services manually, create a Render
+  PostgreSQL instance and paste its Internal Database URL into `DATABASE_URL`. If you explicitly
+  prefer SQLite on a persistent disk, set `DATABASE_URL=sqlite:////var/data/db.sqlite3` (four
+  slashes for an absolute path). Note that PostgreSQL is recommended for concurrent production
+  traffic.
 - Attach a **persistent disk** (Render paid feature) mounted at, for example, `/var/data`, then set
   `DJANGO_MEDIA_ROOT=/var/data/media`, or point `DJANGO_MEDIA_STORAGE_BACKEND` and
   `DJANGO_MEDIA_STORAGE_OPTIONS` at an object-storage backend.

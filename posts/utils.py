@@ -1,5 +1,12 @@
 """Small helpers for safely deleting post-related uploads."""
 
+UPLOAD_TOO_LARGE_MESSAGE = (
+    "This upload is too large for the server to accept in one request. "
+    "Please upload the images and the project file separately (for example, "
+    "publish the images first and add the project file with Edit post), or "
+    "choose smaller files."
+)
+
 
 def delete_post_files(post):
     """Remove every uploaded file belonging to a post from storage.

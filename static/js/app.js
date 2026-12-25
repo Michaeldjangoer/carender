@@ -148,6 +148,7 @@
     var processing = false;
     var blockingError = "";
     var submitting = false;
+    var readyFiles = [];
     var form = input.form || null;
     var submitButton = form ? form.querySelector('button[type="submit"]') : null;
     var submitButtonOriginalHtml = submitButton ? submitButton.innerHTML : "";
@@ -171,6 +172,17 @@
       urls.forEach(function (url) { URL.revokeObjectURL(url); });
       urls = [];
       preview.innerHTML = "";
+    }
+
+    function debugWarn(message) {
+      if (
+        form &&
+        form.getAttribute("data-debug") === "true" &&
+        window.console &&
+        typeof window.console.warn === "function"
+      ) {
+        window.console.warn("[Carender] " + message);
+      }
     }
 
     function isAllowedImage(file) {
@@ -289,7 +301,10 @@
         return new Promise(function (resolve) {
           canvas.toBlob(resolve, "image/webp", WEBP_QUALITY);
         }).then(function (blob) {
-          if (!blob || blob.type !== "image/webp" || blob.size >= file.size) {
+          if (!blob || blob.size <= 0) {
+            return { file: file, originalSize: file.size, failed: true };
+          }
+          if (blob.type !== "image/webp" || blob.size >= file.size) {
             return { file: file, originalSize: file.size, changed: false };
           }
           var outputName = (file.name || "image").replace(/\.[^.]+$/, "") + ".webp";
@@ -314,6 +329,32 @@
       });
     }
 
+    function setInputFiles(files) {
+      if (typeof DataTransfer !== "function" || !files || !files.length) return false;
+      try {
+        var transfer = new DataTransfer();
+        files.forEach(function (file) { transfer.items.add(file); });
+        if (transfer.files.length !== files.length) return false;
+        input.files = transfer.files;
+        return !!(input.files && input.files.length === files.length);
+      } catch (error) {
+        debugWarn(
+          "Could not attach files to the image input: " +
+          (error && error.message ? error.message : error)
+        );
+        return false;
+      }
+    }
+
+    function ensureOriginalInput(selectedFiles) {
+      if (input.files && input.files.length === selectedFiles.length) return true;
+      var restored = setInputFiles(selectedFiles);
+      if (restored) {
+        debugWarn("Restored the original image selection after the optimized copies were not attached.");
+      }
+      return restored;
+    }
+
     function finishSelection(selectedFiles, results, failedNames) {
       var finalFiles = [];
       var invalidNames = [];
@@ -326,6 +367,11 @@
           hasChanges = true;
           return;
         }
+        if (!result.file || result.file.size <= 0) {
+          failedNames.push(result.file && result.file.name ? result.file.name : "image");
+          hasChanges = true;
+          return;
+        }
         finalFiles.push(result.file);
         if (result.changed) {
           optimizedCount += 1;
@@ -333,17 +379,26 @@
         }
       });
 
+      var allValidAndUsable =
+        finalFiles.length > 0 &&
+        finalFiles.length === selectedFiles.length &&
+        finalFiles.every(function (file) { return file && file.size > 0; });
       var replaced = false;
-      if (typeof DataTransfer === "function") {
-        try {
-          var transfer = new DataTransfer();
-          finalFiles.forEach(function (file) { transfer.items.add(file); });
-          input.files = transfer.files;
-          replaced = input.files.length === finalFiles.length;
-        } catch (error) {
-          replaced = false;
+      if (allValidAndUsable) {
+        replaced = setInputFiles(finalFiles);
+        if (!replaced) {
+          ensureOriginalInput(selectedFiles);
+          debugWarn("Could not attach optimized images; the original files will be uploaded instead.");
+        }
+      } else {
+        // Never leave the file input empty: keep/restore the original selection
+        // when any selected file was invalid, empty or could not be copied.
+        ensureOriginalInput(selectedFiles);
+        if (finalFiles.some(function (file) { return !file || file.size <= 0; })) {
+          debugWarn("Image optimization produced an empty file; the original files will be uploaded instead.");
         }
       }
+      readyFiles = replaced ? finalFiles : selectedFiles;
 
       var filesToCheck = replaced ? finalFiles : selectedFiles;
       var blocking = [];
@@ -393,6 +448,10 @@
       if (failedNames.length) {
         message += " Could not optimize " + failedNames.join(", ") +
           "; the original will be uploaded and checked by the server.";
+        debugWarn(
+          "Image optimization fell back to the original file for: " +
+          failedNames.join(", ")
+        );
       }
       if (hasChanges && replaced) {
         message += " Large images are resized and converted to WebP where it reduces size.";
@@ -405,6 +464,7 @@
       var token = generation;
       processing = false;
       blockingError = "";
+      readyFiles = [];
       clearPreviews();
       var files = Array.prototype.slice.call(input.files || []);
       if (!files.length) {
@@ -478,6 +538,27 @@
           event.preventDefault();
           return;
         }
+        if (input.files && input.files.length) {
+          var emptyFile = Array.prototype.some.call(input.files, function (file) {
+            return !file || file.size <= 0;
+          });
+          if (emptyFile) {
+            event.preventDefault();
+            blockingError = "One of the selected images is empty. Please choose the images again before uploading.";
+            setStatus(blockingError, "error");
+            debugWarn("Blocked upload because the browser attached an empty image file.");
+            return;
+          }
+        } else if (readyFiles.length) {
+          if (!setInputFiles(readyFiles) || !input.files || !input.files.length) {
+            event.preventDefault();
+            blockingError = "Your selected images are no longer attached to the form. Please choose them again before uploading.";
+            setStatus(blockingError, "error");
+            debugWarn("The image input was empty at submit time and could not be re-populated.");
+            return;
+          }
+          debugWarn("The image input was empty at submit time; re-attached the prepared images.");
+        }
         submitting = true;
         updateSubmitState();
       });
@@ -547,6 +628,92 @@
 
     select.addEventListener("change", update);
     update();
+  }
+
+  /* ------------------------------------------------------------------
+     Post detail like button: read the exact server-rendered URL from the
+     form's data-like-url attribute (never build a relative "like/" URL),
+     send the CSRF token in X-CSRFToken, and handle JSON or a 302 follow.
+     Without JS the plain form POST still works.
+     ------------------------------------------------------------------ */
+  function readCookie(name) {
+    var match = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+
+  function applyLikeState(form, data) {
+    var button = form.querySelector('button[type="submit"]');
+    if (!button) return;
+    var liked = !!data.liked;
+    button.classList.toggle("is-liked", liked);
+    button.setAttribute("aria-pressed", liked ? "true" : "false");
+    button.setAttribute("aria-label", liked ? "Remove your like" : "Like this design");
+    var label = button.querySelector("[data-like-label]");
+    if (label) label.textContent = liked ? "Liked" : "Like";
+    var count = button.querySelector("[data-like-count]");
+    if (count && data.like_count !== undefined && data.like_count !== null) {
+      count.textContent = String(data.like_count);
+    }
+    var icon = button.querySelector("svg");
+    if (icon) icon.setAttribute("fill", liked ? "currentColor" : "none");
+  }
+
+  function initLikeForms() {
+    var forms = document.querySelectorAll("form[data-like-url]");
+    Array.prototype.forEach.call(forms, function (form) {
+      var button = form.querySelector('button[type="submit"]');
+      if (!button) return;
+      var inFlight = false;
+
+      form.addEventListener("submit", function (event) {
+        var url = form.getAttribute("data-like-url");
+        if (!url || typeof window.fetch !== "function") return;
+        event.preventDefault();
+        if (inFlight) return;
+
+        var tokenInput = form.querySelector('input[name="csrfmiddlewaretoken"]');
+        var token = tokenInput ? tokenInput.value : "";
+        if (!token) token = readCookie("csrftoken");
+        var headers = {
+          "X-Requested-With": "XMLHttpRequest",
+          "Accept": "application/json"
+        };
+        if (token) headers["X-CSRFToken"] = token;
+
+        inFlight = true;
+        button.disabled = true;
+        window.fetch(url, {
+          method: "POST",
+          credentials: "same-origin",
+          redirect: "follow",
+          headers: headers,
+          body: new FormData(form)
+        }).then(function (response) {
+          if (response.redirected && response.url) {
+            window.location.assign(response.url);
+            return;
+          }
+          var contentType = (response.headers.get("content-type") || "").toLowerCase();
+          if (contentType.indexOf("application/json") !== -1) {
+            if (!response.ok) throw new Error("Like request failed");
+            return response.json().then(function (data) {
+              applyLikeState(form, data);
+              inFlight = false;
+              button.disabled = false;
+            });
+          }
+          if (response.ok) {
+            window.location.reload();
+            return;
+          }
+          throw new Error("Like request failed");
+        }).catch(function () {
+          inFlight = false;
+          button.disabled = false;
+          window.location.reload();
+        });
+      });
+    });
   }
 
   /* ------------------------------------------------------------------
@@ -685,6 +852,7 @@
     );
     initMessages();
     initKindFields();
+    initLikeForms();
     initReveal();
     initAmbient();
     initThemeToggle();

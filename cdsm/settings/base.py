@@ -7,7 +7,6 @@ Pick an explicit module for deployments:
 Environment-specific files add defaults and security hardening; secrets are
 only read from environment variables.
 """
-
 import json
 import os
 from pathlib import Path
@@ -297,6 +296,17 @@ DEFAULT_FROM_EMAIL = os.environ.get(
 # ---------------------------------------------------------------------------
 # Uploads
 # ---------------------------------------------------------------------------
+
+# Large enough for a 200 MB project file plus multipart overhead in one request,
+# while still bounding memory use for non-file form fields. Render's free proxy
+# can still cut very slow/large POSTs before Django sees them, so images and
+# project files are uploaded separately in the UI.
+DATA_UPLOAD_MAX_MEMORY_SIZE = 250 * 1024 * 1024  # 250 MB
+# Files over this size stream to a temporary file instead of staying in RAM.
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB
+# Render/Chrome multipart forms include CSRF, fields and file metadata; keep a
+# generous field-count cap so they are not mistaken for a form-spam attack.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 1000
 
 # Safety valve so a broken form cannot post thousands of files.
 DATA_UPLOAD_MAX_NUMBER_FILES = 30
