@@ -569,6 +569,14 @@ while hiding private projects from non-owners.
 
 ---
 
+## Secrets
+
+Never commit real credentials or secret values. Keep `.env` files, API keys, private keys,
+database dumps, uploaded media and logs out of Git — `.gitignore` and `.opencodeignore` cover
+these paths. Use `.env.example` as a names-only template with safe placeholders, and configure
+production secrets such as `SECRET_KEY`, `DATABASE_URL` and SMTP passwords in Render's Environment
+settings. If a secret is ever exposed, rotate it immediately.
+
 ## Configuration (environment variables)
 
 All settings have safe local defaults; nothing needs to be configured for development.
