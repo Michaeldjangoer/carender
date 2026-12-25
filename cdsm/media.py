@@ -4,10 +4,10 @@ Local development and tests serve ``MEDIA_URL`` through this view as well, so
 behaviour matches production. It is intentionally allow-listed:
 
 - ``avatars/``, ``resumes/`` and ``marketplace/covers/`` are public images/PDFs.
-- ``posts/images/`` is served only when the linked post is visible to the
-  requester (private-project and draft images return 404 to everyone else) and
-  is marked ``private, no-store`` when the post belongs to a private project or
-  is a draft.
+- ``posts/images/`` and ``posts/previews/`` are served only when the linked
+  post is visible to the requester (private-project and draft media return 404
+  to everyone else) and are marked ``private, no-store`` when the post belongs
+  to a private project or is a draft.
 - ``posts/files/`` is never served here: project files stay behind the
   visibility- and purchase-checked ``/post/<id>/download/`` and
   ``/post/<id>/model/`` endpoints.
@@ -30,20 +30,21 @@ PUBLIC_MEDIA_PREFIXES = (
     "marketplace/covers/",
 )
 POST_IMAGE_PREFIX = "posts/images/"
+POST_PREVIEW_PREFIX = "posts/previews/"
 PROJECT_FILE_PREFIX = "posts/files/"
 
 PUBLIC_CACHE_CONTROL = "public, max-age=604800"
 PRIVATE_CACHE_CONTROL = "private, no-store"
 
 
-def _authorize_post_image(request, path):
-    """Return the cache policy for a visible post image or raise Http404."""
+def _authorize_post_media(request, path, field_name):
+    """Return the cache policy for visible post media or raise Http404."""
     from posts.access import can_view_post
     from posts.models import PostImage
 
     image = (
         PostImage.objects.select_related("post__project")
-        .filter(image=path)
+        .filter(**{field_name: path})
         .first()
     )
     if image is None or not can_view_post(request.user, image.post):
@@ -70,7 +71,9 @@ def serve_media(request, path):
         raise Http404("Media not found.")
 
     if normalized.startswith(POST_IMAGE_PREFIX):
-        cache_control = _authorize_post_image(request, normalized)
+        cache_control = _authorize_post_media(request, normalized, "image")
+    elif normalized.startswith(POST_PREVIEW_PREFIX):
+        cache_control = _authorize_post_media(request, normalized, "thumbnail")
     elif normalized.startswith(PUBLIC_MEDIA_PREFIXES):
         cache_control = PUBLIC_CACHE_CONTROL
     else:

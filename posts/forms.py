@@ -7,6 +7,7 @@ from django.db.models import Max
 from projects.models import Project
 
 from .models import Comment, Post, PostImage
+from .tasks import schedule_post_image_preview
 from .validators import (
     PROJECT_FILE_EXTENSIONS,
     validate_image_content,
@@ -268,7 +269,9 @@ class PostForm(forms.ModelForm):
         start = 0 if current_max is None else current_max + 1
         created = []
         for index, image in enumerate(files, start=start):
-            created.append(PostImage.objects.create(post=post, image=image, order=index))
+            post_image = PostImage.objects.create(post=post, image=image, order=index)
+            created.append(post_image)
+            schedule_post_image_preview(post_image.pk)
         return created
 
 

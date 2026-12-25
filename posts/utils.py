@@ -10,5 +10,7 @@ def delete_post_files(post):
     for image in list(post.images.all()):
         if image.image:
             image.image.delete(save=False)
+        if image.thumbnail:
+            image.thumbnail.delete(save=False)
     if post.project_file:
         post.project_file.delete(save=False)

@@ -678,6 +678,43 @@ class MediaServingTests(TestCase):
         self.assertEqual(b"".join(response.streaming_content), b"DRAFT")
         self.assertEqual(response["Cache-Control"], "private, no-store")
 
+    def _post_with_thumbnail(self, *, project=None):
+        post, image = self._post_with_image(project=project)
+        image.thumbnail = SimpleUploadedFile(
+            "cover-thumb.webp", b"THUMB-DATA", content_type="image/webp"
+        )
+        image.save(update_fields=["thumbnail"])
+        return post, image
+
+    def test_public_post_thumbnail_is_served_with_public_cache(self):
+        _, image = self._post_with_thumbnail()
+        response = self.client.get(image.thumbnail.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"THUMB-DATA")
+        self.assertEqual(response["Cache-Control"], "public, max-age=604800")
+
+    def test_private_and_draft_thumbnails_require_owner(self):
+        private = Project.objects.create(
+            owner=self.owner,
+            title="Private thumbnails",
+            visibility=Project.Visibility.PRIVATE,
+        )
+        _, private_image = self._post_with_thumbnail(project=private)
+        draft_post, draft_image = self._post_with_thumbnail()
+        draft_post.is_draft = True
+        draft_post.save(update_fields=["is_draft"])
+
+        for image in (private_image, draft_image):
+            self.assertEqual(self.client.get(image.thumbnail.url).status_code, 404)
+            self.client.force_login(self.other)
+            self.assertEqual(self.client.get(image.thumbnail.url).status_code, 404)
+            self.client.force_login(self.owner)
+            response = self.client.get(image.thumbnail.url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(b"".join(response.streaming_content), b"THUMB-DATA")
+            self.assertEqual(response["Cache-Control"], "private, no-store")
+            self.client.logout()
+
     def test_project_files_never_served_by_public_media_route(self):
         post = Post.objects.create(
             author=self.owner,

@@ -17,9 +17,9 @@
 
   <div class="detail-grid">
     <section class="panel glass" aria-label="Product preview">
-      {% if product.cover_url %}
+      {% if product.detail_cover_url %}
         <div class="marketplace-cover">
-          <img src="{{ product.cover_url }}"
+          <img src="{{ product.detail_cover_url }}"
                alt="{{ product.display_title }}"
                fetchpriority="high"
                decoding="async">

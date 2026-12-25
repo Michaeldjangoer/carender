@@ -163,6 +163,16 @@ class Product(models.Model):
             if self.post.is_in_private_project or self.post.is_draft:
                 return reverse("post_cover", kwargs={"pk": self.post_id})
             cover = self.post.cover
+            return cover.thumbnail_url if cover else ""
+        return self.cover_image.url if self.cover_image else ""
+
+    @property
+    def detail_cover_url(self):
+        """Full-size cover for the product detail page."""
+        if self.post_id:
+            if self.post.is_in_private_project or self.post.is_draft:
+                return reverse("post_cover", kwargs={"pk": self.post_id})
+            cover = self.post.cover
             return cover.image.url if cover else ""
         return self.cover_image.url if self.cover_image else ""
 

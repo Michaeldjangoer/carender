@@ -353,22 +353,34 @@ def post_cover(request, pk):
     """Serve a post cover only when the post is visible to the requester.
 
     Public content keeps using its direct media URL in templates. Cards for
-    private-project posts point here so non-owners get a 404 instead of a
-    public media URL.
+    private-project and draft posts point here so non-owners get a 404 instead
+    of a public media URL. Cards receive the stored thumbnail when one exists
+    (falling back to the original upload for legacy images).
     """
     post = get_object_or_404(
         visible_posts(request.user, Post.objects.select_related("project")),
         pk=pk,
     )
     image = post.images.first()
-    if image is None or not image.image:
+    if image is None:
+        raise Http404("This post has no cover image.")
+    cover = image.thumbnail if image.thumbnail else image.image
+    if not cover:
         raise Http404("This post has no cover image.")
     try:
-        file_handle = image.image.open("rb")
+        file_handle = cover.open("rb")
     except OSError as exc:
-        raise Http404("This post has no cover image.") from exc
+        if cover is image.thumbnail and image.image:
+            try:
+                cover = image.image
+                file_handle = cover.open("rb")
+            except OSError as fallback_exc:
+                raise Http404("This post has no cover image.") from fallback_exc
+        else:
+            raise Http404("This post has no cover image.") from exc
     content_type = (
-        mimetypes.guess_type(image.image.name)[0] or "application/octet-stream"
+        mimetypes.guess_type(cover.name)[0]
+        or ("image/webp" if cover.name.lower().endswith(".webp") else "application/octet-stream")
     )
     response = FileResponse(file_handle, content_type=content_type)
     response["Cache-Control"] = "private, no-store"

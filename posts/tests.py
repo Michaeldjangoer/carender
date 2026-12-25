@@ -15,7 +15,7 @@ from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from PIL import Image
+from PIL import Image, features
 
 from accounts.models import Follow
 from cdsm.caching import GALLERY_CACHE, versioned_cache_key
@@ -1991,7 +1991,7 @@ class GalleryCachingTests(MediaTestCase):
 
 
 class PostTaskTests(MediaTestCase):
-    def test_build_post_image_preview_creates_downscaled_jpeg(self):
+    def test_build_post_image_preview_creates_downscaled_thumbnail(self):
         author = User.objects.create_user("task-author", password="design-pass-123")
         post = Post.objects.create(author=author, title="Preview task post")
         post_image = PostImage.objects.create(
@@ -2002,13 +2002,21 @@ class PostTaskTests(MediaTestCase):
         preview_name = build_post_image_preview.apply(
             args=[post_image.pk, 64]
         ).get()
-        self.assertTrue(preview_name.endswith(".jpg"))
+        webp = features.check("webp")
+        self.assertTrue(preview_name.endswith(".webp" if webp else ".jpg"))
         self.assertTrue(default_storage.exists(preview_name))
+        post_image.refresh_from_db()
+        self.assertEqual(post_image.thumbnail.name, preview_name)
+        self.assertEqual(post_image.thumbnail_url, post_image.thumbnail.url)
         with default_storage.open(preview_name, "rb") as stored:
             with Image.open(stored) as preview:
                 self.assertLessEqual(preview.width, 64)
                 self.assertLessEqual(preview.height, 64)
-                self.assertEqual(preview.format, "JPEG")
+                self.assertEqual(preview.format, "WEBP" if webp else "JPEG")
+        # The original upload stays untouched for detail pages and downloads.
+        with default_storage.open(post_image.image.name, "rb") as stored:
+            with Image.open(stored) as original:
+                self.assertEqual(original.size, (120, 80))
 
     def test_build_post_image_preview_missing_image_is_noop(self):
         self.assertEqual(
@@ -2030,6 +2038,8 @@ class PostTaskTests(MediaTestCase):
                 build_post_image_preview.apply(args=[missing.pk, 64]).get(),
                 "",
             )
+        missing.refresh_from_db()
+        self.assertFalse(missing.thumbnail)
 
         corrupt = PostImage.objects.create(
             post=post,
@@ -2043,6 +2053,8 @@ class PostTaskTests(MediaTestCase):
                 build_post_image_preview.apply(args=[corrupt.pk, 64]).get(),
                 "",
             )
+        corrupt.refresh_from_db()
+        self.assertFalse(corrupt.thumbnail)
 
     def test_build_post_image_preview_is_idempotent(self):
         author = User.objects.create_user("repeat-author", password="design-pass-123")
@@ -2057,6 +2069,147 @@ class PostTaskTests(MediaTestCase):
         self.assertTrue(first)
         self.assertEqual(first, second)
         self.assertTrue(default_storage.exists(second))
+        post_image.refresh_from_db()
+        self.assertEqual(post_image.thumbnail.name, second)
+
+
+class PostThumbnailTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+        cls.project = Project.objects.create(owner=cls.maya, title="Thumbnail project")
+
+    def setUp(self):
+        cache.clear()
+        self.client.force_login(self.maya)
+
+    def _large_image(self, name="large.png"):
+        return make_image(name, color=(30, 140, 200), size=(1400, 900))
+
+    def _create_post_with_image(self, *, title, kind=Post.Kind.SKETCH, draft=False, **extra):
+        data = {
+            "kind": kind,
+            "title": title,
+            "description": "Thumbnail test.",
+            "images": [self._large_image(f"{title}.png")],
+            **extra,
+        }
+        if draft:
+            data["is_draft"] = "on"
+        response = self.client.post(reverse("post_create"), data)
+        return response, Post.objects.get(title=title)
+
+    def test_upload_generates_thumbnail_and_gallery_uses_it(self):
+        response, post = self._create_post_with_image(title="Wide render")
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        image = post.images.get()
+
+        self.assertTrue(image.thumbnail)
+        self.assertTrue(default_storage.exists(image.thumbnail.name))
+        self.assertNotEqual(image.thumbnail.name, image.image.name)
+        with default_storage.open(image.thumbnail.name, "rb") as stored:
+            with Image.open(stored) as thumbnail:
+                self.assertLessEqual(max(thumbnail.size), 640)
+                self.assertGreaterEqual(max(thumbnail.size), 600)
+                self.assertEqual(
+                    thumbnail.format,
+                    "WEBP" if features.check("webp") else "JPEG",
+                )
+        with default_storage.open(image.image.name, "rb") as stored:
+            with Image.open(stored) as original:
+                self.assertEqual(original.size, (1400, 900))
+
+        gallery = self.client.get(reverse("gallery"))
+        self.assertContains(gallery, image.thumbnail.url)
+        self.assertNotContains(gallery, image.image.url)
+
+        gallery_3d = self.client.get(reverse("gallery_3d"))
+        self.assertContains(gallery_3d, image.thumbnail.url)
+        self.assertNotContains(gallery_3d, image.image.url)
+
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, image.image.url)
+        self.assertNotContains(detail, image.thumbnail.url)
+
+    def test_project_cards_use_thumbnail(self):
+        response = self.client.post(
+            reverse("project_add_item", args=[self.project.slug]),
+            {
+                "title": "Project thumb render",
+                "description": "In a project.",
+                "images": [self._large_image("project-render.png")],
+            },
+        )
+        self.assertRedirects(response, self.project.get_absolute_url())
+        post = Post.objects.get(title="Project thumb render")
+        image = post.images.get()
+        self.assertTrue(image.thumbnail)
+
+        project_list = self.client.get(reverse("project_list"))
+        self.assertContains(project_list, image.thumbnail.url)
+        self.assertNotContains(project_list, image.image.url)
+
+        project_detail = self.client.get(self.project.get_absolute_url())
+        self.assertContains(project_detail, image.thumbnail.url)
+        self.assertNotContains(project_detail, image.image.url)
+
+    def test_marketplace_list_uses_thumbnail_and_detail_uses_original(self):
+        from marketplace.models import Product
+
+        response, post = self._create_post_with_image(
+            title="Covered article",
+            kind=Post.Kind.ARTICLE,
+            body="**Body** text.",
+        )
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        image = post.images.get()
+        self.assertTrue(image.thumbnail)
+        product = Product.objects.create(
+            seller=self.maya,
+            post=post,
+            kind=Product.Kind.ARTICLE,
+            price="12.00",
+        )
+
+        listing = self.client.get(reverse("marketplace:list"))
+        self.assertContains(listing, image.thumbnail.url)
+        self.assertNotContains(listing, image.image.url)
+
+        detail = self.client.get(reverse("marketplace:product_detail", args=[product.pk]))
+        self.assertContains(detail, image.image.url)
+        self.assertNotContains(detail, image.thumbnail.url)
+
+    def test_draft_cover_serves_thumbnail_to_owner_only(self):
+        _, post = self._create_post_with_image(title="Draft render", draft=True)
+        image = post.images.get()
+        self.assertTrue(image.thumbnail)
+        cover_url = reverse("post_cover", args=[post.pk])
+        with default_storage.open(image.thumbnail.name, "rb") as stored:
+            expected = stored.read()
+
+        cover = self.client.get(cover_url)
+        self.assertEqual(cover.status_code, 200)
+        self.assertEqual(b"".join(cover.streaming_content), expected)
+        self.assertEqual(cover["Cache-Control"], "private, no-store")
+
+        gallery = self.client.get(reverse("gallery"))
+        self.assertContains(gallery, cover_url)
+        self.assertNotContains(gallery, image.image.url)
+        detail = self.client.get(reverse("post_detail", args=[post.pk]))
+        self.assertContains(detail, image.image.url)
+
+        self.client.logout()
+        self.assertEqual(self.client.get(cover_url).status_code, 404)
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(cover_url).status_code, 404)
+
+    def test_edit_page_previews_existing_image_with_thumbnail(self):
+        _, post = self._create_post_with_image(title="Editable render")
+        image = post.images.get()
+        edit = self.client.get(reverse("post_edit", args=[post.pk]))
+        self.assertContains(edit, image.thumbnail.url)
+        self.assertNotContains(edit, image.image.url)
 
 
 class DraftVisibilityTests(MediaTestCase):

@@ -79,7 +79,7 @@ class Project(models.Model):
 
     @property
     def cover_url(self):
-        """Cover URL; private projects use the visibility-checked endpoint."""
+        """Card cover URL; thumbnails when available, protected when private."""
         for item in self.items.all():
             if item.is_draft:
                 continue
@@ -87,5 +87,5 @@ class Project(models.Model):
             if cover:
                 if self.is_private:
                     return reverse("post_cover", kwargs={"pk": item.pk})
-                return cover.image.url
+                return cover.thumbnail_url
         return ""

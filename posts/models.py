@@ -23,6 +23,10 @@ def post_image_path(instance, filename):
     return _safe_upload_path(instance, filename, "images")
 
 
+def post_thumbnail_path(instance, filename):
+    return _safe_upload_path(instance, filename, "previews")
+
+
 def post_file_path(instance, filename):
     return _safe_upload_path(instance, filename, "files")
 
@@ -143,13 +147,13 @@ class Post(models.Model):
 
     @property
     def cover_url(self):
-        """Cover URL; private-project and draft covers use the protected endpoint."""
+        """Card cover URL; thumbnails when available, protected for private/draft."""
         cover = self.cover
         if cover is None:
             return ""
         if self.is_in_private_project or self.is_draft:
             return reverse("post_cover", kwargs={"pk": self.pk})
-        return cover.image.url
+        return cover.thumbnail_url
 
     @property
     def project_file_name(self):
@@ -176,6 +180,14 @@ class PostImage(models.Model):
         related_name="images",
     )
     image = models.ImageField(upload_to=post_image_path)
+    # Downscaled card thumbnail generated from the upload; empty for legacy
+    # images or when the task skipped a missing/corrupt source. Templates fall
+    # back to ``image`` through ``thumbnail_url``.
+    thumbnail = models.ImageField(
+        upload_to=post_thumbnail_path,
+        blank=True,
+        editable=False,
+    )
     order = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -187,6 +199,13 @@ class PostImage(models.Model):
 
     def __str__(self):
         return f"Image {self.order} of {self.post.title}"
+
+    @property
+    def thumbnail_url(self):
+        """Card-sized image URL, falling back to the original upload."""
+        if self.thumbnail:
+            return self.thumbnail.url
+        return self.image.url if self.image else ""
 
 
 class Like(models.Model):

@@ -91,7 +91,7 @@
           {% if existing_images %}
             <div class="existing-images" aria-label="Existing images">
               {% for image in existing_images %}
-                <img src="{{ image.image.url }}" alt="Existing image {{ forloop.counter }}" loading="lazy" decoding="async">
+                <img src="{{ image.thumbnail_url }}" alt="Existing image {{ forloop.counter }}" loading="lazy" decoding="async">
               {% endfor %}
             </div>
           {% endif %}
