@@ -89,6 +89,10 @@ class Post(models.Model):
     # Files are stored under a random name to avoid collisions, but the
     # designer's original filename is what people should see/download.
     project_file_original_name = models.CharField(max_length=255, blank=True, editable=False)
+    is_draft = models.BooleanField(
+        default=False,
+        help_text="Drafts are only visible to their author until published.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -139,11 +143,11 @@ class Post(models.Model):
 
     @property
     def cover_url(self):
-        """Cover URL; private-project covers go through the protected endpoint."""
+        """Cover URL; private-project and draft covers use the protected endpoint."""
         cover = self.cover
         if cover is None:
             return ""
-        if self.is_in_private_project:
+        if self.is_in_private_project or self.is_draft:
             return reverse("post_cover", kwargs={"pk": self.pk})
         return cover.image.url
 

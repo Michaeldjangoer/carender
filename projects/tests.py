@@ -267,6 +267,48 @@ class ProjectMediaTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertFalse(Post.objects.filter(project=project).exists())
 
+    def test_draft_project_items_are_hidden_from_public_views_and_covers(self):
+        maya = User.objects.create_user("maya", password="design-pass-123")
+        reza = User.objects.create_user("reza", password="design-pass-123")
+        project = Project.objects.create(owner=maya, title="Draft project test")
+        draft = Post.objects.create(
+            author=maya,
+            project=project,
+            title="Project draft item",
+            is_draft=True,
+            order_in_project=0,
+        )
+        draft_image = PostImage.objects.create(
+            post=draft, order=0, image=make_image("draft-project.png")
+        )
+        published = Post.objects.create(
+            author=maya,
+            project=project,
+            title="Project published item",
+            order_in_project=1,
+        )
+        published_image = PostImage.objects.create(
+            post=published, order=0, image=make_image("published-project.png")
+        )
+
+        for user in (None, reza):
+            if user:
+                self.client.force_login(user)
+            else:
+                self.client.logout()
+            detail = self.client.get(project.get_absolute_url())
+            self.assertContains(detail, "Project published item")
+            self.assertNotContains(detail, "Project draft item")
+
+            listing = self.client.get(reverse("project_list"))
+            self.assertContains(listing, published_image.image.url)
+            self.assertNotContains(listing, draft_image.image.url)
+
+        self.client.force_login(maya)
+        owner_detail = self.client.get(project.get_absolute_url())
+        self.assertContains(owner_detail, "Project draft item")
+        self.assertContains(owner_detail, "Project published item")
+
     def test_project_cover_uses_first_item_with_image(self):
         maya = User.objects.create_user("maya", password="design-pass-123")
         project = Project.objects.create(owner=maya, title="Cover test")

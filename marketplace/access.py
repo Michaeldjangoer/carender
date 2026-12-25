@@ -19,7 +19,7 @@ def can_list_post_for_sale(post):
     """Whether the owner can create a public marketplace listing for a post."""
     if post is None or post.kind not in SELLABLE_POST_KINDS:
         return False
-    if post.is_in_private_project:
+    if post.is_draft or post.is_in_private_project:
         return False
     if post.kind == "file":
         return bool(post.project_file)

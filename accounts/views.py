@@ -151,9 +151,9 @@ def _profile_projects_queryset(request, profile_user):
         .prefetch_related(
             Prefetch(
                 "items",
-                queryset=Post.objects.order_by(
-                    "order_in_project", "created_at", "id"
-                ).prefetch_related("images"),
+                queryset=visible_posts(request.user, Post.objects.all())
+                .order_by("order_in_project", "created_at", "id")
+                .prefetch_related("images"),
             )
         )
         .order_by("-created_at")

@@ -665,6 +665,19 @@ class MediaServingTests(TestCase):
         self.assertEqual(b"".join(response.streaming_content), b"SECRET")
         self.assertEqual(response["Cache-Control"], "private, no-store")
 
+    def test_draft_post_image_requires_owner(self):
+        post, image = self._post_with_image(name="draft.png", data=b"DRAFT")
+        post.is_draft = True
+        post.save(update_fields=["is_draft"])
+        self.assertEqual(self.client.get(image.image.url).status_code, 404)
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(image.image.url).status_code, 404)
+        self.client.force_login(self.owner)
+        response = self.client.get(image.image.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"DRAFT")
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+
     def test_project_files_never_served_by_public_media_route(self):
         post = Post.objects.create(
             author=self.owner,

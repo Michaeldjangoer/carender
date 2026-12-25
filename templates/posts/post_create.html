@@ -75,7 +75,7 @@
 
         <div class="form-group">
           <label for="{{ form.images.id_for_label }}">{{ form.images.label }}
-            <span class="muted">(required for 3D render, 2D render and sketch; optional cover for other types)</span>
+            <span class="muted">(required for published 3D render, 2D render and sketch; optional for drafts and other types)</span>
           </label>
           {{ form.images }}
           <label class="file-drop" for="{{ form.images.id_for_label }}">
@@ -110,6 +110,15 @@
           </label>
           {% if form.project_file.help_text %}<div class="helptext">{{ form.project_file.help_text }}</div>{% endif %}
           {{ form.project_file.errors }}
+        </div>
+
+        <div class="form-group">
+          <div class="checkbox-row">
+            {{ form.is_draft }}
+            <label for="{{ form.is_draft.id_for_label }}">{{ form.is_draft.label }}</label>
+          </div>
+          {% if form.is_draft.help_text %}<div class="helptext">{{ form.is_draft.help_text }}</div>{% endif %}
+          {{ form.is_draft.errors }}
         </div>
 
         <div class="form-actions">

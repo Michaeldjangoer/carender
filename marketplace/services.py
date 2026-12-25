@@ -80,6 +80,8 @@ def create_order(buyer, product):
         raise ProductNotAvailable("Log in to buy this item.")
     if not product.is_active:
         raise ProductNotAvailable("This item is not currently for sale.")
+    if product.post_id and product.post.is_draft:
+        raise ProductNotAvailable("This item is not currently for sale.")
     if product.seller_id == buyer.id:
         raise CannotBuyOwnProduct("You cannot buy your own listing.")
 

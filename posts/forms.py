@@ -90,6 +90,7 @@ class PostForm(forms.ModelForm):
             "video_url",
             "external_url",
             "project_file",
+            "is_draft",
         )
         field_order = [
             "kind",
@@ -101,6 +102,7 @@ class PostForm(forms.ModelForm):
             "external_url",
             "images",
             "project_file",
+            "is_draft",
         ]
         labels = {
             "description": "Short description",
@@ -108,12 +110,14 @@ class PostForm(forms.ModelForm):
             "video_url": "Video link",
             "external_url": "External file link",
             "project_file": "Project file (optional)",
+            "is_draft": "Save as draft (only visible to me)",
         }
         help_texts = {
             "body": "Markdown is supported: headings, lists, links, code blocks and tables. HTML is sanitized.",
             "video_url": "External video link only (YouTube, Vimeo, etc.). Must start with http:// or https://.",
             "external_url": "Link to an external 3D file or download, e.g. 3DSky. Must start with http:// or https://.",
             "project_file": ".blend, .fbx, .obj, .glb, .zip and more — up to 200 MB.",
+            "is_draft": "Drafts are hidden from the gallery, search, feeds and other users. You can publish a draft later from Edit post.",
         }
         widgets = {
             "title": forms.TextInput(
@@ -158,6 +162,7 @@ class PostForm(forms.ModelForm):
                     "accept": ",".join(sorted(PROJECT_FILE_EXTENSIONS)),
                 }
             ),
+            "is_draft": forms.CheckboxInput(),
         }
 
     def __init__(self, *args, user=None, locked_project=None, **kwargs):
@@ -220,27 +225,30 @@ class PostForm(forms.ModelForm):
         video_url = cleaned.get("video_url") or ""
         external_url = cleaned.get("external_url") or ""
         project_file = cleaned.get("project_file")
+        is_draft = bool(cleaned.get("is_draft"))
 
-        if kind in Post.VISUAL_KINDS:
-            if existing_images + len(images) < 1:
-                self.add_error("images", "Please choose at least one image.")
-        elif kind in Post.BODY_KINDS:
-            if not body:
-                message = (
-                    "Please write the README content."
-                    if kind == Post.Kind.README
-                    else "Please write the article content."
-                )
-                self.add_error("body", message)
-        elif kind == Post.Kind.VIDEO:
-            if not video_url:
-                self.add_error("video_url", "Please paste a link to the video.")
-        elif kind == Post.Kind.FILE:
-            if not project_file and not external_url:
-                self.add_error(
-                    "external_url",
-                    "Upload a project file or paste an external download link.",
-                )
+        # Drafts may be incomplete; publishing enforces kind-specific content.
+        if not is_draft:
+            if kind in Post.VISUAL_KINDS:
+                if existing_images + len(images) < 1:
+                    self.add_error("images", "Please choose at least one image.")
+            elif kind in Post.BODY_KINDS:
+                if not body:
+                    message = (
+                        "Please write the README content."
+                        if kind == Post.Kind.README
+                        else "Please write the article content."
+                    )
+                    self.add_error("body", message)
+            elif kind == Post.Kind.VIDEO:
+                if not video_url:
+                    self.add_error("video_url", "Please paste a link to the video.")
+            elif kind == Post.Kind.FILE:
+                if not project_file and not external_url:
+                    self.add_error(
+                        "external_url",
+                        "Upload a project file or paste an external download link.",
+                    )
 
         # Fields that do not belong to the chosen kind are stored empty.
         if kind not in Post.BODY_KINDS:

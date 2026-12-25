@@ -13,6 +13,13 @@
     </a>
   </div>
 
+  {% if post.is_draft %}
+    <p class="notice notice-draft" role="note">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      Draft — only you can see this post. Publish it from Edit post when it is ready.
+    </p>
+  {% endif %}
+
   <div class="detail-grid">
     <section class="panel glass" aria-label="Design images">
       {% if images %}
@@ -104,6 +111,9 @@
     <aside class="detail-side">
       <div class="panel glass">
         <div class="badge-row">
+          {% if post.is_draft %}
+            <span class="kind-badge badge-draft">Draft</span>
+          {% endif %}
           <span class="kind-badge">{{ post.get_kind_display }}</span>
           {% if post.project %}
             <a class="kind-badge badge-project" href="{{ post.project.get_absolute_url }}">

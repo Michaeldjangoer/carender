@@ -7,7 +7,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
 from cdsm.ratelimit import rate_limit
-from posts.access import can_view_project, visible_projects
+from posts.access import can_view_project, visible_posts, visible_projects
 from posts.forms import PostForm
 from posts.models import Post
 from posts.utils import delete_post_files
@@ -25,7 +25,8 @@ def project_list(request):
         .prefetch_related(
             Prefetch(
                 "items",
-                queryset=Post.objects.order_by("order_in_project", "created_at", "id")
+                queryset=visible_posts(request.user, Post.objects.all())
+                .order_by("order_in_project", "created_at", "id")
                 .prefetch_related("images"),
             )
         )
@@ -49,7 +50,8 @@ def project_detail(request, slug):
         raise Http404("Project not found.")
 
     items = list(
-        project.items.select_related("author", "author__profile")
+        visible_posts(request.user, project.items.all())
+        .select_related("author", "author__profile")
         .prefetch_related("images")
         .annotate(
             like_total=Count("likes", distinct=True),
@@ -106,7 +108,13 @@ def project_add_item(request, slug):
             post.order_in_project = 0 if highest is None else highest + 1
             post.save()
             form.save_images(post)
-            messages.success(request, "Item added to the project.")
+            if post.is_draft:
+                messages.success(
+                    request,
+                    "Draft item saved to the project. Only you can see it until you publish.",
+                )
+            else:
+                messages.success(request, "Item added to the project.")
             return redirect(project.get_absolute_url())
     else:
         form = PostForm(user=request.user, locked_project=project)

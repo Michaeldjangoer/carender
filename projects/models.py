@@ -68,8 +68,10 @@ class Project(models.Model):
 
     @property
     def cover_image(self):
-        """First image found among the project's items, in project order."""
+        """First published image among the project's items, in project order."""
         for item in self.items.all():
+            if item.is_draft:
+                continue
             cover = item.cover
             if cover:
                 return cover
@@ -79,6 +81,8 @@ class Project(models.Model):
     def cover_url(self):
         """Cover URL; private projects use the visibility-checked endpoint."""
         for item in self.items.all():
+            if item.is_draft:
+                continue
             cover = item.cover
             if cover:
                 if self.is_private:

@@ -27,6 +27,9 @@
 
   <div class="post-card-body">
     <div class="post-card-badges">
+      {% if post.is_draft %}
+        <span class="kind-badge badge-draft">Draft</span>
+      {% endif %}
       <span class="kind-badge">{{ post.get_kind_display }}</span>
       {% if post.project %}
         <a class="kind-badge badge-project" href="{{ post.project.get_absolute_url }}"

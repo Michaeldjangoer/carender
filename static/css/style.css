@@ -1699,6 +1699,12 @@ textarea.field-input {
   border-color: rgba(255, 92, 141, 0.38);
 }
 
+.kind-badge.badge-draft {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
 .kind-badge.badge-floating {
   background: rgba(10, 16, 48, 0.72);
   backdrop-filter: blur(8px);
@@ -1887,6 +1893,12 @@ textarea.field-input {
   color: #ffd9e2;
   background: rgba(255, 92, 141, 0.13);
   border: 1px solid rgba(255, 92, 141, 0.32);
+}
+
+.notice-draft {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.13);
+  border: 1px solid rgba(245, 158, 11, 0.32);
 }
 
 .delete-summary {
@@ -3517,6 +3529,13 @@ html[data-theme="light"] .theme-icon-moon {
   color: #be123c;
   background: rgba(225, 29, 72, 0.1);
   border-color: rgba(225, 29, 72, 0.28);
+}
+
+[data-theme="light"] .kind-badge.badge-draft,
+[data-theme="light"] .notice-draft {
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(180, 83, 9, 0.3);
 }
 
 [data-theme="light"] .badge-project {

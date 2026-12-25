@@ -2057,3 +2057,186 @@ class PostTaskTests(MediaTestCase):
         self.assertTrue(first)
         self.assertEqual(first, second)
         self.assertTrue(default_storage.exists(second))
+
+
+class DraftVisibilityTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+        cls.published = Post.objects.create(author=cls.maya, title="Published coupe")
+        PostImage.objects.create(
+            post=cls.published, image=make_image("published.png"), order=0
+        )
+        cls.draft = Post.objects.create(
+            author=cls.maya, title="Secret draft", is_draft=True
+        )
+        cls.draft_with_image = Post.objects.create(
+            author=cls.maya, title="Draft with image", is_draft=True
+        )
+        cls.draft_image = PostImage.objects.create(
+            post=cls.draft_with_image,
+            image=make_image("draft-cover.png"),
+            order=0,
+        )
+        cls.draft_file = Post.objects.create(
+            author=cls.maya,
+            kind=Post.Kind.FILE,
+            title="Draft GLB",
+            is_draft=True,
+            project_file=SimpleUploadedFile("draft.glb", b"glTF-DRAFT"),
+        )
+        Follow.objects.create(follower=cls.reza, following=cls.maya)
+
+    def setUp(self):
+        cache.clear()
+
+    def test_is_draft_defaults_to_false(self):
+        post = Post.objects.create(author=self.maya, title="Default visibility")
+        self.assertFalse(post.is_draft)
+        self.assertTrue(Post.objects.get(pk=self.published.pk).is_draft is False)
+
+    def test_drafts_hidden_from_public_surfaces_for_others(self):
+        for user in (None, self.reza):
+            if user:
+                self.client.force_login(user)
+            else:
+                self.client.logout()
+            with self.subTest(user=user):
+                gallery = self.client.get(reverse("gallery"))
+                self.assertContains(gallery, "Published coupe")
+                self.assertNotContains(gallery, "Secret draft")
+                self.assertNotContains(gallery, "Draft with image")
+
+                search = self.client.get(reverse("gallery"), {"q": "draft"})
+                self.assertNotContains(search, "Secret draft")
+                self.assertNotContains(search, "Draft with image")
+
+                feed = self.client.get(reverse("gallery"), {"feed": "following"})
+                self.assertContains(feed, "Published coupe")
+                self.assertNotContains(feed, "Secret draft")
+                self.assertNotContains(feed, "Draft with image")
+
+                gallery_3d = self.client.get(reverse("gallery_3d"))
+                self.assertNotContains(gallery_3d, "Draft with image")
+                self.assertNotContains(gallery_3d, "Secret draft")
+
+                profile = self.client.get(reverse("profile", args=["maya"]))
+                self.assertContains(profile, "Published coupe")
+                self.assertNotContains(profile, "Secret draft")
+                self.assertEqual(profile.context["total_posts"], 1)
+                self.assertEqual(profile.context["design_count"], 1)
+
+    def test_owner_sees_and_can_edit_own_drafts_in_listings(self):
+        self.client.force_login(self.maya)
+        gallery = self.client.get(reverse("gallery"))
+        self.assertContains(gallery, "Secret draft")
+        self.assertContains(gallery, "Draft with image")
+        self.assertContains(gallery, "badge-draft")
+
+        search = self.client.get(reverse("gallery"), {"q": "Secret draft"})
+        self.assertContains(search, "Secret draft")
+        feed = self.client.get(reverse("gallery"), {"feed": "following"})
+        self.assertContains(feed, "Secret draft")
+        gallery_3d = self.client.get(reverse("gallery_3d"))
+        self.assertContains(gallery_3d, "Draft with image")
+
+        profile = self.client.get(reverse("profile", args=["maya"]))
+        self.assertContains(profile, "Secret draft")
+        self.assertEqual(profile.context["total_posts"], 3)
+
+        detail = self.client.get(reverse("post_detail", args=[self.draft.pk]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, "only you can see this post")
+        self.assertContains(detail, "badge-draft")
+        edit = self.client.get(reverse("post_edit", args=[self.draft.pk]))
+        self.assertEqual(edit.status_code, 200)
+        self.assertContains(edit, 'name="is_draft"')
+        self.assertContains(edit, "checked")
+
+    def test_draft_detail_and_endpoints_are_owner_only(self):
+        detail_url = reverse("post_detail", args=[self.draft_with_image.pk])
+        cover_url = reverse("post_cover", args=[self.draft_with_image.pk])
+        download_url = reverse("post_download", args=[self.draft_file.pk])
+        model_url = reverse("post_model", args=[self.draft_file.pk])
+
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+        self.assertEqual(self.client.get(cover_url).status_code, 404)
+        self.assertEqual(self.client.get(download_url).status_code, 404)
+        self.assertEqual(self.client.get(model_url).status_code, 404)
+
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+        self.assertEqual(self.client.get(cover_url).status_code, 404)
+        self.assertEqual(self.client.get(download_url).status_code, 404)
+        self.assertEqual(self.client.get(model_url).status_code, 404)
+
+        like = self.client.post(reverse("post_like", args=[self.draft.pk]))
+        comment = self.client.post(
+            reverse("comment_create", args=[self.draft.pk]), {"body": "Sneaky"}
+        )
+        self.assertEqual(like.status_code, 404)
+        self.assertEqual(comment.status_code, 404)
+        self.assertEqual(Like.objects.count(), 0)
+        self.assertEqual(Comment.objects.count(), 0)
+
+        self.client.force_login(self.maya)
+        self.assertEqual(self.client.get(detail_url).status_code, 200)
+        cover = self.client.get(cover_url)
+        self.assertEqual(cover.status_code, 200)
+        self.assertEqual(cover["Cache-Control"], "private, no-store")
+        self.assertEqual(self.client.get(download_url).status_code, 200)
+        self.assertEqual(self.client.get(model_url).status_code, 200)
+
+        gallery = self.client.get(reverse("gallery"))
+        self.assertContains(gallery, cover_url)
+        self.assertNotContains(gallery, self.draft_image.image.url)
+
+    def test_create_draft_without_image_then_publish_requires_image(self):
+        self.client.force_login(self.maya)
+        response = self.client.post(
+            reverse("post_create"),
+            {
+                "kind": Post.Kind.SKETCH,
+                "title": "Empty sketch draft",
+                "description": "Still sketching.",
+                "is_draft": "on",
+            },
+        )
+        post = Post.objects.get(title="Empty sketch draft")
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertTrue(post.is_draft)
+        self.assertEqual(post.images.count(), 0)
+
+        edit_url = reverse("post_edit", args=[post.pk])
+        response = self.client.post(
+            edit_url,
+            {
+                "kind": Post.Kind.SKETCH,
+                "title": "Empty sketch draft",
+                "description": "Still sketching.",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Please choose at least one image.")
+        post.refresh_from_db()
+        self.assertTrue(post.is_draft)
+        self.assertEqual(post.images.count(), 0)
+
+        response = self.client.post(
+            edit_url,
+            {
+                "kind": Post.Kind.SKETCH,
+                "title": "Finished sketch",
+                "description": "Done.",
+                "images": [make_image("finished.png")],
+            },
+        )
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        post.refresh_from_db()
+        self.assertFalse(post.is_draft)
+        self.assertEqual(post.images.count(), 1)
+        self.assertContains(
+            self.client.get(reverse("post_detail", args=[post.pk])), "Finished sketch"
+        )
+        self.assertContains(self.client.get(reverse("gallery")), "Finished sketch")

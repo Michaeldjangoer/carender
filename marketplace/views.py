@@ -45,8 +45,10 @@ PRODUCTS_PER_PAGE = 12
 def _public_products():
     return Product.objects.filter(is_active=True).filter(
         Q(post__isnull=True)
-        | Q(post__project__isnull=True)
-        | Q(post__project__visibility="public")
+        | (
+            Q(post__is_draft=False)
+            & (Q(post__project__isnull=True) | Q(post__project__visibility="public"))
+        )
     )
 
 
@@ -173,6 +175,8 @@ def product_detail(request, pk):
 @rate_limit("purchase")
 def buy_product(request, pk):
     product = get_object_or_404(Product.objects.select_related("seller", "post"), pk=pk)
+    if product.post_id and not can_view_post(request.user, product.post):
+        raise Http404("Product not found.")
     try:
         order, created = create_order(request.user, product)
     except MarketplaceError as exc:
@@ -307,6 +311,9 @@ def sell_post(request, pk):
         raise PermissionDenied("You can only sell your own posts.")
     if not can_view_post(request.user, post):
         raise Http404("Post not found.")
+    if post.is_draft:
+        messages.error(request, "Publish this post before listing it for sale.")
+        return redirect("post_detail", pk=post.pk)
     if not can_list_post_for_sale(post):
         messages.error(
             request,

@@ -155,6 +155,45 @@ class MarketplaceProductTests(MediaTestCase):
         self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
         self.assertEqual(Product.objects.count(), 0)
 
+    def test_draft_post_cannot_be_listed(self):
+        post = make_file_post(self.owner, title="Draft file")
+        post.is_draft = True
+        post.save(update_fields=["is_draft"])
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("marketplace:sell_post", args=[post.pk]))
+        self.assertRedirects(response, reverse("post_detail", args=[post.pk]))
+        self.assertEqual(Product.objects.count(), 0)
+
+        from marketplace.access import can_list_post_for_sale
+
+        self.assertFalse(can_list_post_for_sale(post))
+
+    def test_product_backed_by_draft_is_hidden_from_public_marketplace(self):
+        post = make_article_post(self.owner, title="Draft article")
+        product = make_product(self.owner, post=post, price="15.00")
+        post.is_draft = True
+        post.save(update_fields=["is_draft"])
+
+        listing = self.client.get(reverse("marketplace:list"))
+        self.assertNotContains(listing, "Draft article")
+
+        detail_url = reverse("marketplace:product_detail", args=[product.pk])
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(detail_url).status_code, 200)
+
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+        buy = self.client.post(reverse("marketplace:buy", args=[product.pk]))
+        self.assertEqual(buy.status_code, 404)
+        self.assertEqual(Order.objects.count(), 0)
+
+        from marketplace.services import ProductNotAvailable, create_order
+
+        with self.assertRaises(ProductNotAvailable):
+            create_order(self.other, product)
+
     def test_course_create_saves_lessons(self):
         self.client.force_login(self.owner)
         response = self.client.post(

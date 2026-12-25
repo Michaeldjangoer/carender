@@ -260,7 +260,12 @@ def post_create(request):
             post.author = request.user
             post.save()
             form.save_images(post)
-            messages.success(request, "Your post is live in the gallery!")
+            if post.is_draft:
+                messages.success(
+                    request, "Draft saved. Only you can see it until you publish."
+                )
+            else:
+                messages.success(request, "Your post is live in the gallery!")
             return redirect("post_detail", pk=post.pk)
     else:
         form = PostForm(user=request.user)
@@ -298,7 +303,12 @@ def post_edit(request, pk):
             if old_project_file and old_project_file != post.project_file.name:
                 old_project_file_storage.delete(old_project_file)
             form.save_images(post)
-            messages.success(request, "Post updated.")
+            if post.is_draft:
+                messages.success(
+                    request, "Draft saved. Only you can see it until you publish."
+                )
+            else:
+                messages.success(request, "Post updated.")
             return redirect("post_detail", pk=post.pk)
     else:
         form = PostForm(instance=post, user=request.user)
