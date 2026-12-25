@@ -36,11 +36,18 @@
       </div>
       <h2>No designs yet</h2>
       {% if is_self %}
-        <p>Your profile is ready. Upload your first car design and it will appear here and in the gallery.</p>
-        <a class="btn btn-primary" href="{% url 'post_create' %}">Upload your first design</a>
+        <p>You haven't published a design yet. Upload your first car sketch or render to fill your profile and the gallery.</p>
+        <div class="empty-actions">
+          <a class="btn btn-primary" href="{% url 'post_create' %}">Upload your first design</a>
+          {% if drafts_count %}
+            <a class="btn btn-glass" href="{% url 'profile_drafts' username=profile_user.username %}">View drafts ({{ drafts_count }})</a>
+          {% endif %}
+        </div>
       {% else %}
-        <p>{{ profile_user.profile.name }} hasn't shared any designs yet.</p>
-        <a class="btn btn-glass" href="{% url 'gallery' %}">Back to Gallery</a>
+        <p>{{ profile_user.profile.name }} hasn't shared any designs yet. Explore the gallery to discover other car designers.</p>
+        <div class="empty-actions">
+          <a class="btn btn-primary" href="{% url 'gallery' %}">Explore the gallery</a>
+        </div>
       {% endif %}
     </div>
   {% endif %}

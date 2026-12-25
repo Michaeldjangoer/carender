@@ -75,7 +75,7 @@
 
         <div class="form-group">
           <label for="{{ form.images.id_for_label }}">{{ form.images.label }}
-            <span class="muted">(required for published 3D render, 2D render and sketch; optional for drafts and other types)</span>
+            <span class="muted">(required for published visual posts; optional for drafts and other types)</span>
           </label>
           {{ form.images }}
           <label class="file-drop" for="{{ form.images.id_for_label }}">
@@ -83,7 +83,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-9 9"/></svg>
             </span>
             <strong>Choose images</strong>
-            <span>Click to pick one or several images. JPG, PNG, WebP or GIF, up to 10 files and 15 MB each. Large images are resized and converted to WebP in your browser before upload.</span>
+            <span>Click to pick one or several files. JPG, PNG, WebP or GIF, up to 10 files and 15 MB each. Large images are resized and converted to WebP in your browser before upload.</span>
           </label>
           {% if form.images.help_text %}<div class="helptext">{{ form.images.help_text }}</div>{% endif %}
           {{ form.images.errors }}

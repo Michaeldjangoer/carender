@@ -74,9 +74,10 @@ class PostForm(forms.ModelForm):
         required=False,
         label="Design images",
         help_text=(
-            "Pick up to 10 renders, sketches or screenshots (JPG, PNG, WebP, GIF, "
-            "15 MB each). Large images are automatically resized and converted to "
-            "WebP in your browser before upload when supported."
+            "JPG, PNG, WebP or GIF, up to 10 files and 15 MB each. Published "
+            "3D renders, 2D renders and sketches need at least one image; "
+            "drafts can be saved without images. Large images are resized and "
+            "converted to WebP in your browser before upload when supported."
         ),
     )
 
@@ -118,7 +119,7 @@ class PostForm(forms.ModelForm):
             "video_url": "External video link only (YouTube, Vimeo, etc.). Must start with http:// or https://.",
             "external_url": "Link to an external 3D file or download, e.g. 3DSky. Must start with http:// or https://.",
             "project_file": ".blend, .fbx, .obj, .glb, .zip and more — up to 200 MB.",
-            "is_draft": "Drafts are hidden from the gallery, search, feeds and other users. You can publish a draft later from Edit post.",
+            "is_draft": "Leave unchecked to publish now: published posts appear in the gallery, search and your profile. Checked drafts are hidden from everyone else and can be published later from Edit post.",
         }
         widgets = {
             "title": forms.TextInput(

@@ -618,6 +618,14 @@ p {
   max-width: 46ch;
 }
 
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
 .pagination {
   display: flex;
   align-items: center;
@@ -2318,10 +2326,20 @@ textarea.field-input {
   flex-shrink: 0;
 }
 
-.kind-filter {
+.kind-filter,
+.sort-filter {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+}
+
+.filter-label {
+  color: var(--faint);
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .chip-sm {

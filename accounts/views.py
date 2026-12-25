@@ -6,6 +6,7 @@ from django.contrib.auth.views import LoginView, LogoutView
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count, Prefetch
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
@@ -114,6 +115,11 @@ def _profile_context(request, profile_user, section):
         "articles_count": sum(kind_counts.get(kind, 0) for kind in ARTICLE_KINDS),
         "videos_count": kind_counts.get("video", 0),
         "files_count": kind_counts.get("file", 0),
+        "drafts_count": (
+            Post.objects.filter(author=profile_user, is_draft=True).count()
+            if is_self
+            else 0
+        ),
         "has_resume": bool(profile.resume.strip() or profile.resume_file),
     }
 
@@ -218,6 +224,29 @@ def profile_resume(request, username):
     profile_user = _get_profile_user(username)
     context = _profile_context(request, profile_user, "resume")
     return render(request, "accounts/profile_resume.html", context)
+
+
+@login_required
+def profile_drafts(request, username):
+    """Private list of the signed-in user's own drafts."""
+    if request.user.username != username:
+        raise Http404("Drafts are private.")
+    profile_user = request.user
+    context = _profile_context(request, profile_user, "drafts")
+    drafts = (
+        Post.objects.filter(author=profile_user, is_draft=True)
+        .select_related("author", "author__profile", "project")
+        .prefetch_related("images")
+        .annotate(
+            like_total=Count("likes", distinct=True),
+            comment_total=Count("comments", distinct=True),
+        )
+        .order_by("-created_at", "-id")
+    )
+    paginator = Paginator(drafts, POSTS_PER_PAGE)
+    context["page_obj"] = paginator.get_page(request.GET.get("page"))
+    context["total_drafts"] = paginator.count
+    return render(request, "accounts/profile_drafts.html", context)
 
 
 @login_required

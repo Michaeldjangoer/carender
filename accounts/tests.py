@@ -911,6 +911,59 @@ class ProfileTabsTests(TestCase):
                 self.assertContains(response, expected)
                 self.assertNotContains(response, "3D render study")
 
+    def test_drafts_tab_is_private_and_empty_state_has_cta(self):
+        url = reverse("profile_drafts", args=["maya"])
+        anon = self.client.get(url)
+        self.assertEqual(anon.status_code, 302)
+        self.assertIn(reverse("login"), anon["Location"])
+
+        self.client.force_login(self.reza)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.client.force_login(self.maya)
+        empty = self.client.get(url)
+        self.assertEqual(empty.status_code, 200)
+        self.assertEqual(empty.context["section"], "drafts")
+        self.assertEqual(empty.context["total_drafts"], 0)
+        self.assertContains(empty, "No drafts yet")
+        self.assertContains(empty, "Start a draft")
+        self.assertContains(empty, reverse("post_create"))
+        self.assertContains(empty, reverse("profile_drafts", args=["maya"]))
+        self.assertNotContains(empty, "3D render study")
+
+    def test_owner_drafts_tab_lists_only_own_drafts(self):
+        Post.objects.create(
+            author=self.maya,
+            kind="sketch",
+            title="Private draft sketch",
+            is_draft=True,
+        )
+        Post.objects.create(
+            author=self.maya,
+            kind="sketch",
+            title="Private draft no image",
+            is_draft=True,
+        )
+        self.client.force_login(self.maya)
+        response = self.client.get(reverse("profile_drafts", args=["maya"]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["total_drafts"], 2)
+        self.assertContains(response, "Private draft sketch")
+        self.assertContains(response, "Private draft no image")
+        self.assertContains(response, "badge-draft")
+        self.assertNotContains(response, "3D render study")
+
+        overview = self.client.get(reverse("profile", args=["maya"]))
+        self.assertContains(overview, reverse("profile_drafts", args=["maya"]))
+        self.assertContains(overview, "Drafts")
+        self.assertEqual(overview.context["drafts_count"], 2)
+
+        self.client.force_login(self.reza)
+        self.assertEqual(
+            self.client.get(reverse("profile_drafts", args=["maya"])).status_code,
+            404,
+        )
+
     def test_unknown_profile_section_is_404(self):
         for url_name in (
             "profile_projects",

@@ -104,6 +104,13 @@
   <a class="profile-tab{% if section == 'overview' %} is-active{% endif %}"
      href="{% url 'profile' username=profile_user.username %}"
      {% if section == 'overview' %}aria-current="page"{% endif %}>Overview</a>
+  {% if is_self %}
+    <a class="profile-tab{% if section == 'drafts' %} is-active{% endif %}"
+       href="{% url 'profile_drafts' username=profile_user.username %}"
+       {% if section == 'drafts' %}aria-current="page"{% endif %}>
+      Drafts {% if drafts_count %}<span class="tab-count">{{ drafts_count }}</span>{% endif %}
+    </a>
+  {% endif %}
   <a class="profile-tab{% if section == 'projects' %} is-active{% endif %}"
      href="{% url 'profile_projects' username=profile_user.username %}"
      {% if section == 'projects' %}aria-current="page"{% endif %}>

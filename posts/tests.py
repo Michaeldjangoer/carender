@@ -2,6 +2,7 @@ import shutil
 import struct
 import tempfile
 import zlib
+from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image, features
 
 from accounts.models import Follow
@@ -227,6 +229,9 @@ class CreatePostTests(MediaTestCase):
         self.assertContains(response, 'id="image-status"')
         self.assertContains(response, "15 MB")
         self.assertContains(response, "WebP")
+        self.assertContains(response, "drafts can be saved without images")
+        self.assertContains(response, "Leave unchecked to publish now")
+        self.assertContains(response, "published visual posts")
 
     def test_optimized_webp_upload_is_accepted(self):
         self.client.force_login(self.user)
@@ -1579,6 +1584,229 @@ class GallerySearchFilterTests(TestCase):
         self.assertContains(page_two, 'href="?q=Batch+aero&amp;kind=sketch&amp;page=1"')
 
 
+class GallerySortTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.maya = User.objects.create_user("maya", password="design-pass-123")
+        cls.reza = User.objects.create_user("reza", password="design-pass-123")
+        cls.sara = User.objects.create_user("sara", password="design-pass-123")
+        now = timezone.now()
+        cls.old_sketch = Post.objects.create(
+            author=cls.reza, kind="sketch", title="Old popular sketch"
+        )
+        cls.middle_render = Post.objects.create(
+            author=cls.maya, kind="render3d", title="Middle render"
+        )
+        cls.new_article = Post.objects.create(
+            author=cls.maya,
+            kind="article",
+            title="New quiet article",
+            body="Aero study",
+        )
+        Post.objects.filter(pk=cls.old_sketch.pk).update(
+            created_at=now - timedelta(days=3)
+        )
+        Post.objects.filter(pk=cls.middle_render.pk).update(
+            created_at=now - timedelta(days=2)
+        )
+        Post.objects.filter(pk=cls.new_article.pk).update(
+            created_at=now - timedelta(days=1)
+        )
+        # Old sketch: 1 like, middle render: 3 likes, new article: 2 likes.
+        Like.objects.create(user=cls.maya, post=cls.old_sketch)
+        for user in (cls.maya, cls.reza, cls.sara):
+            Like.objects.create(user=user, post=cls.middle_render)
+        for user in (cls.maya, cls.reza):
+            Like.objects.create(user=user, post=cls.new_article)
+
+    def setUp(self):
+        cache.clear()
+
+    def test_sort_newest_oldest_and_most_liked(self):
+        newest = self.client.get(reverse("gallery"))
+        self.assertEqual(newest.context["selected_sort"], "newest")
+        self.assertEqual(
+            [post.title for post in newest.context["page_obj"]],
+            ["New quiet article", "Middle render", "Old popular sketch"],
+        )
+        self.assertContains(newest, "Newest")
+        self.assertContains(newest, "Oldest")
+        self.assertContains(newest, "Most liked")
+        self.assertContains(newest, "sort=oldest")
+        self.assertContains(newest, "sort=liked")
+
+        oldest = self.client.get(reverse("gallery"), {"sort": "oldest"})
+        self.assertEqual(oldest.context["selected_sort"], "oldest")
+        self.assertEqual(
+            [post.title for post in oldest.context["page_obj"]],
+            ["Old popular sketch", "Middle render", "New quiet article"],
+        )
+
+        liked = self.client.get(reverse("gallery"), {"sort": "liked"})
+        self.assertEqual(liked.context["selected_sort"], "liked")
+        self.assertEqual(
+            [post.title for post in liked.context["page_obj"]],
+            ["Middle render", "New quiet article", "Old popular sketch"],
+        )
+
+        for alias in ("most_liked", "most-liked", "popular"):
+            with self.subTest(alias=alias):
+                response = self.client.get(reverse("gallery"), {"sort": alias})
+                self.assertEqual(response.context["selected_sort"], "liked")
+
+        oldest_alias = self.client.get(reverse("gallery"), {"sort": "OLDEST"})
+        self.assertEqual(oldest_alias.context["selected_sort"], "oldest")
+
+        invalid = self.client.get(reverse("gallery"), {"sort": "banana"})
+        self.assertEqual(invalid.context["selected_sort"], "newest")
+        self.assertEqual(
+            [post.title for post in invalid.context["page_obj"]],
+            ["New quiet article", "Middle render", "Old popular sketch"],
+        )
+
+    def test_sort_combines_with_following_feed_kind_and_search(self):
+        Follow.objects.create(follower=self.maya, following=self.reza)
+        older_article = Post.objects.create(
+            author=self.reza,
+            kind="article",
+            title="Aero article old",
+            body="Searchable aero notes",
+        )
+        newer_article = Post.objects.create(
+            author=self.reza,
+            kind="article",
+            title="Aero article new",
+            body="Searchable aero notes",
+        )
+        now = timezone.now()
+        Post.objects.filter(pk=older_article.pk).update(
+            created_at=now - timedelta(days=10)
+        )
+        Post.objects.filter(pk=newer_article.pk).update(
+            created_at=now - timedelta(hours=1)
+        )
+        Like.objects.create(user=self.maya, post=older_article)
+
+        self.client.force_login(self.maya)
+        oldest = self.client.get(
+            reverse("gallery"),
+            {
+                "feed": "following",
+                "kind": "article",
+                "q": "Aero article",
+                "sort": "oldest",
+            },
+        )
+        self.assertEqual(oldest.context["current_feed"], "following")
+        self.assertEqual(oldest.context["selected_kind"], "article")
+        self.assertEqual(oldest.context["selected_sort"], "oldest")
+        self.assertEqual(oldest.context["search_query"], "Aero article")
+        self.assertEqual(oldest.context["total_posts"], 2)
+        self.assertEqual(
+            [post.title for post in oldest.context["page_obj"]],
+            ["Aero article old", "Aero article new"],
+        )
+        self.assertContains(oldest, 'name="feed" value="following"')
+        self.assertContains(oldest, 'name="kind" value="article"')
+        self.assertContains(oldest, 'name="sort" value="oldest"')
+
+        liked = self.client.get(
+            reverse("gallery"),
+            {
+                "feed": "following",
+                "kind": "article",
+                "q": "Aero article",
+                "sort": "liked",
+            },
+        )
+        self.assertEqual(liked.context["selected_sort"], "liked")
+        self.assertEqual(
+            [post.title for post in liked.context["page_obj"]],
+            ["Aero article old", "Aero article new"],
+        )
+        self.assertNotContains(liked, "New quiet article")
+
+    def test_sort_and_filters_are_preserved_in_pagination_links(self):
+        now = timezone.now()
+        for index in range(13):
+            post = Post.objects.create(
+                author=self.maya,
+                kind="sketch",
+                title=f"Sorted batch {index}",
+            )
+            Post.objects.filter(pk=post.pk).update(
+                created_at=now - timedelta(minutes=index + 1)
+            )
+        response = self.client.get(
+            reverse("gallery"),
+            {"q": "Sorted batch", "kind": "sketch", "sort": "oldest"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["total_posts"], 13)
+        self.assertEqual(response.context["selected_sort"], "oldest")
+        self.assertContains(
+            response,
+            'href="?q=Sorted+batch&amp;kind=sketch&amp;sort=oldest&amp;page=2"',
+        )
+        self.assertContains(
+            response,
+            'href="/?q=Sorted+batch&amp;kind=sketch&amp;sort=liked"',
+        )
+
+        page_two = self.client.get(
+            reverse("gallery"),
+            {
+                "q": "Sorted batch",
+                "kind": "sketch",
+                "sort": "oldest",
+                "page": "2",
+            },
+        )
+        self.assertEqual(page_two.context["total_posts"], 13)
+        self.assertEqual(len(page_two.context["page_obj"]), 1)
+        self.assertEqual(page_two.context["page_obj"][0].title, "Sorted batch 0")
+        self.assertContains(
+            page_two,
+            'href="?q=Sorted+batch&amp;kind=sketch&amp;sort=oldest&amp;page=1"',
+        )
+
+    def test_drafts_stay_hidden_from_sorted_gallery_and_search(self):
+        draft = Post.objects.create(
+            author=self.maya,
+            kind="sketch",
+            title="Sorted secret draft",
+            is_draft=True,
+        )
+        for user in (self.maya, self.reza, self.sara):
+            Like.objects.create(user=user, post=draft)
+
+        for sort in ("newest", "oldest", "liked"):
+            with self.subTest(sort=sort, viewer="anonymous"):
+                response = self.client.get(reverse("gallery"), {"sort": sort})
+                self.assertNotContains(response, "Sorted secret draft")
+                searched = self.client.get(
+                    reverse("gallery"),
+                    {"q": "Sorted secret", "sort": sort},
+                )
+                self.assertEqual(searched.context["total_posts"], 0)
+                self.assertNotContains(searched, "Sorted secret draft")
+
+        self.client.force_login(self.reza)
+        other = self.client.get(
+            reverse("gallery"), {"q": "Sorted secret", "sort": "liked"}
+        )
+        self.assertEqual(other.context["total_posts"], 0)
+        self.assertNotContains(other, "Sorted secret draft")
+
+        self.client.force_login(self.maya)
+        owner = self.client.get(
+            reverse("gallery"), {"q": "Sorted secret", "sort": "liked"}
+        )
+        self.assertEqual(owner.context["total_posts"], 1)
+        self.assertContains(owner, "Sorted secret draft")
+        self.assertContains(owner, "badge-draft")
+
+
 class ModelViewerTests(MediaTestCase):
     @classmethod
     def setUpTestData(cls):
@@ -1921,7 +2149,7 @@ class GalleryCachingTests(MediaTestCase):
         self.assertEqual(first.context["total_posts"], 14)
 
         key = versioned_cache_key(
-            GALLERY_CACHE, "classic", 0, "", "latest", "", ""
+            GALLERY_CACHE, "classic", 0, "", "latest", "", "", "newest"
         )
         cached = cache.get(key)
         self.assertIsNotNone(cached)
@@ -1985,7 +2213,7 @@ class GalleryCachingTests(MediaTestCase):
         first = self.client.get(reverse("gallery"))
         self.assertEqual(first.status_code, 200)
         key = versioned_cache_key(
-            GALLERY_CACHE, "classic", 0, "", "latest", "", ""
+            GALLERY_CACHE, "classic", 0, "", "latest", "", "", "newest"
         )
         self.assertIsNone(cache.get(key))
 

@@ -41,12 +41,15 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
       </div>
       <h2>No projects yet</h2>
-      <p>Group a render, its sketches and README into one project — the first one is yours to create.</p>
-      {% if user.is_authenticated %}
-        <a class="btn btn-primary" href="{% url 'project_create' %}">Create a project</a>
-      {% else %}
-        <a class="btn btn-primary" href="{% url 'register' %}">Create an account</a>
-      {% endif %}
+      <p>Projects group renders, sketches and READMEs into one story. Create the first project and start collecting your work.</p>
+      <div class="empty-actions">
+        {% if user.is_authenticated %}
+          <a class="btn btn-primary" href="{% url 'project_create' %}">Create a project</a>
+        {% else %}
+          <a class="btn btn-primary" href="{% url 'register' %}">Create an account to start</a>
+        {% endif %}
+        <a class="btn btn-glass" href="{% url 'gallery' %}">Explore the gallery</a>
+      </div>
     </div>
   {% endif %}
 {% endblock %}

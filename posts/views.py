@@ -34,6 +34,20 @@ from .utils import delete_post_files
 POSTS_PER_PAGE = 12
 GALLERY_3D_PER_PAGE = 12
 GALLERY_3D_MODES = ("cylindrical", "spherical")
+GALLERY_SORTS = (
+    ("newest", "Newest"),
+    ("oldest", "Oldest"),
+    ("liked", "Most liked"),
+)
+GALLERY_SORT_ALIASES = {
+    "newest": "newest",
+    "latest": "newest",
+    "oldest": "oldest",
+    "liked": "liked",
+    "most-liked": "liked",
+    "most_liked": "liked",
+    "popular": "liked",
+}
 MODEL_CONTENT_TYPES = {
     ".glb": "model/gltf-binary",
     ".gltf": "model/gltf+json",
@@ -115,6 +129,9 @@ def gallery(request):
     if selected_kind not in kind_labels:
         selected_kind = ""
     selected_kind_label = kind_labels.get(selected_kind, "")
+    raw_sort = request.GET.get("sort", "").strip().lower()[:32]
+    selected_sort = GALLERY_SORT_ALIASES.get(raw_sort, "newest")
+    sort_choices = list(GALLERY_SORTS)
 
     posts = (
         visible_posts(request.user, Post.objects.all())
@@ -124,7 +141,6 @@ def gallery(request):
             like_total=Count("likes", distinct=True),
             comment_total=Count("comments", distinct=True),
         )
-        .order_by("-created_at")
     )
     if current_feed == "following":
         following_ids = request.user.following.values_list("following_id", flat=True)
@@ -140,6 +156,12 @@ def gallery(request):
             | Q(author__profile__display_name__icontains=search_query)
             | Q(project__title__icontains=search_query)
         )
+    if selected_sort == "oldest":
+        posts = posts.order_by("created_at", "id")
+    elif selected_sort == "liked":
+        posts = posts.order_by("-like_total", "-created_at", "-id")
+    else:
+        posts = posts.order_by("-created_at", "-id")
 
     page_obj, total_posts = _cached_post_page(
         request,
@@ -147,7 +169,7 @@ def gallery(request):
         posts,
         POSTS_PER_PAGE,
         with_counts=True,
-        extra_parts=(current_feed, selected_kind, search_query),
+        extra_parts=(current_feed, selected_kind, search_query, selected_sort),
     )
     return render(
         request,
@@ -160,6 +182,8 @@ def gallery(request):
             "selected_kind": selected_kind,
             "selected_kind_label": selected_kind_label,
             "kind_choices": kind_choices,
+            "selected_sort": selected_sort,
+            "sort_choices": sort_choices,
             "is_filtered": bool(search_query or selected_kind),
         },
     )
