@@ -34,7 +34,20 @@ from .utils import UPLOAD_TOO_LARGE_MESSAGE, delete_post_files
 
 POSTS_PER_PAGE = 12
 GALLERY_3D_PER_PAGE = 12
+HOME_VISUAL_LIMIT = 12
+HOME_ARTICLES_LIMIT = 10
+HOME_VIDEOS_LIMIT = 6
+HOME_FILES_LIMIT = 6
+VISUAL_KINDS = (
+    Post.Kind.RENDER_3D,
+    Post.Kind.RENDER_2D,
+    Post.Kind.SKETCH,
+)
+ARTICLE_KINDS = (Post.Kind.ARTICLE, Post.Kind.README)
+VIDEO_KINDS = (Post.Kind.VIDEO,)
+FILE_KINDS = (Post.Kind.FILE,)
 GALLERY_3D_MODES = ("cylindrical", "spherical")
+GALLERY_QUERY_KEYS = frozenset({"q", "kind", "feed", "sort", "page"})
 GALLERY_SORTS = (
     ("newest", "Newest"),
     ("oldest", "Oldest"),
@@ -61,7 +74,12 @@ def _hydrate_posts(post_ids, *, with_counts):
         return []
     posts = (
         Post.objects.filter(pk__in=post_ids)
-        .select_related("author", "author__profile", "project")
+        .select_related(
+            "author",
+            "author__profile",
+            "project",
+            "marketplace_listing",
+        )
         .prefetch_related("images")
     )
     if with_counts:
@@ -115,6 +133,83 @@ def _cached_post_page(request, cache_slug, queryset, per_page, *, with_counts, e
             timeout,
         )
     return page_obj, total
+
+
+def _cached_home_posts(request, section, queryset, limit, *, with_counts=False):
+    """Cache a landing section's ordered IDs and hydrate fresh card data.
+
+    Keys use the shared versioned gallery domain so post, project, profile and
+    marketplace signals invalidate the homepage sections too.
+    """
+    timeout = page_cache_timeout()
+    user_key = request.user.pk if request.user.is_authenticated else 0
+    cache_key = versioned_cache_key(
+        GALLERY_CACHE,
+        f"home:{section}",
+        user_key,
+    )
+    post_ids = None
+    if timeout > 0:
+        post_ids = cache.get(cache_key)
+    if post_ids is None:
+        post_ids = list(queryset.values_list("pk", flat=True)[:limit])
+        if timeout > 0:
+            cache.set(cache_key, post_ids, timeout)
+    return _hydrate_posts(post_ids, with_counts=with_counts)
+
+
+@require_GET
+def home(request):
+    """Curated landing page: modest sections and links to full lists.
+
+    Old gallery bookmarks (/?q=..., /?kind=..., /?feed=...) permanently move
+    to the dedicated /gallery/ list so shared links keep working.
+    """
+    if any(key in request.GET for key in GALLERY_QUERY_KEYS):
+        target = reverse("gallery")
+        query_string = request.META.get("QUERY_STRING", "")
+        if query_string:
+            target = f"{target}?{query_string}"
+        return redirect(target, permanent=True)
+
+    base = visible_posts(request.user, Post.objects.all()).order_by(
+        "-created_at", "-id"
+    )
+    visual_posts = _cached_home_posts(
+        request,
+        "visual",
+        base.filter(kind__in=VISUAL_KINDS),
+        HOME_VISUAL_LIMIT,
+        with_counts=True,
+    )
+    article_posts = _cached_home_posts(
+        request,
+        "articles",
+        base.filter(kind__in=ARTICLE_KINDS),
+        HOME_ARTICLES_LIMIT,
+    )
+    video_posts = _cached_home_posts(
+        request,
+        "videos",
+        base.filter(kind__in=VIDEO_KINDS),
+        HOME_VIDEOS_LIMIT,
+    )
+    file_posts = _cached_home_posts(
+        request,
+        "files",
+        base.filter(kind__in=FILE_KINDS),
+        HOME_FILES_LIMIT,
+    )
+    return render(
+        request,
+        "posts/home.html",
+        {
+            "visual_posts": visual_posts,
+            "article_posts": article_posts,
+            "video_posts": video_posts,
+            "file_posts": file_posts,
+        },
+    )
 
 
 def gallery(request):
@@ -187,6 +282,173 @@ def gallery(request):
             "sort_choices": sort_choices,
             "is_filtered": bool(search_query or selected_kind),
         },
+    )
+
+
+def _content_list(
+    request,
+    *,
+    allowed_kinds,
+    cache_slug,
+    section_title,
+    section_heading,
+    section_description,
+    list_url_name,
+    empty_title,
+    empty_copy,
+):
+    """Shared full-list view for articles, videos and 3D files.
+
+    Mirrors the classic gallery's search, kind filter, following feed, sorting,
+    cached pagination and owner-safe visibility rules for one content section.
+    """
+    current_feed = request.GET.get("feed", "latest")
+    if current_feed != "following" or not request.user.is_authenticated:
+        current_feed = "latest"
+
+    search_query = request.GET.get("q", "").strip()[:100]
+    allowed_set = set(allowed_kinds)
+    kind_choices = [
+        (value, label)
+        for value, label in Post.Kind.choices
+        if value in allowed_set
+    ]
+    kind_labels = dict(kind_choices)
+    selected_kind = request.GET.get("kind", "").strip()
+    if selected_kind not in kind_labels:
+        selected_kind = ""
+    selected_kind_label = kind_labels.get(selected_kind, "")
+    raw_sort = request.GET.get("sort", "").strip().lower()[:32]
+    selected_sort = GALLERY_SORT_ALIASES.get(raw_sort, "newest")
+    sort_choices = list(GALLERY_SORTS)
+
+    posts = (
+        visible_posts(request.user, Post.objects.filter(kind__in=allowed_kinds))
+        .select_related(
+            "author",
+            "author__profile",
+            "project",
+            "marketplace_listing",
+        )
+        .prefetch_related("images")
+        .annotate(
+            like_total=Count("likes", distinct=True),
+            comment_total=Count("comments", distinct=True),
+        )
+    )
+    if current_feed == "following":
+        following_ids = request.user.following.values_list("following_id", flat=True)
+        posts = posts.filter(Q(author__in=following_ids) | Q(author=request.user))
+    if selected_kind:
+        posts = posts.filter(kind=selected_kind)
+    if search_query:
+        posts = posts.filter(
+            Q(title__icontains=search_query)
+            | Q(description__icontains=search_query)
+            | Q(body__icontains=search_query)
+            | Q(author__username__icontains=search_query)
+            | Q(author__profile__display_name__icontains=search_query)
+            | Q(project__title__icontains=search_query)
+        )
+    if selected_sort == "oldest":
+        posts = posts.order_by("created_at", "id")
+    elif selected_sort == "liked":
+        posts = posts.order_by("-like_total", "-created_at", "-id")
+    else:
+        posts = posts.order_by("-created_at", "-id")
+
+    page_obj, total_posts = _cached_post_page(
+        request,
+        cache_slug,
+        posts,
+        POSTS_PER_PAGE,
+        with_counts=True,
+        extra_parts=(current_feed, selected_kind, search_query, selected_sort),
+    )
+    return render(
+        request,
+        "posts/content_list.html",
+        {
+            "page_obj": page_obj,
+            "total_posts": total_posts,
+            "current_feed": current_feed,
+            "search_query": search_query,
+            "selected_kind": selected_kind,
+            "selected_kind_label": selected_kind_label,
+            "kind_choices": kind_choices,
+            "selected_sort": selected_sort,
+            "sort_choices": sort_choices,
+            "is_filtered": bool(search_query or selected_kind),
+            "section_title": section_title,
+            "section_heading": section_heading,
+            "section_description": section_description,
+            "list_url_name": list_url_name,
+            "empty_title": empty_title,
+            "empty_copy": empty_copy,
+        },
+    )
+
+
+@require_GET
+def article_list(request):
+    return _content_list(
+        request,
+        allowed_kinds=ARTICLE_KINDS,
+        cache_slug="articles",
+        section_title="Articles",
+        section_heading="Latest articles",
+        section_description=(
+            "Long-form car design articles and READMEs: process breakdowns, "
+            "tool notes and lessons from the garage."
+        ),
+        list_url_name="article_list",
+        empty_title="No articles yet",
+        empty_copy=(
+            "Write a process breakdown, a tool guide or a README for your "
+            "latest car design and it will appear here."
+        ),
+    )
+
+
+@require_GET
+def video_list(request):
+    return _content_list(
+        request,
+        allowed_kinds=VIDEO_KINDS,
+        cache_slug="videos",
+        section_title="Videos",
+        section_heading="Latest videos",
+        section_description=(
+            "Modeling timelapses, design walkthroughs and video courses from "
+            "car designers."
+        ),
+        list_url_name="video_list",
+        empty_title="No videos yet",
+        empty_copy=(
+            "Share a timelapse, walkthrough or course video link and it will "
+            "appear here."
+        ),
+    )
+
+
+@require_GET
+def file_list(request):
+    return _content_list(
+        request,
+        allowed_kinds=FILE_KINDS,
+        cache_slug="files",
+        section_title="3D Files",
+        section_heading="Latest 3D files",
+        section_description=(
+            "Downloadable 3D models and project files shared by the Carender "
+            "community."
+        ),
+        list_url_name="file_list",
+        empty_title="No 3D files yet",
+        empty_copy=(
+            "Upload a model or project file to share it with other designers "
+            "or list it in the marketplace."
+        ),
     )
 
 

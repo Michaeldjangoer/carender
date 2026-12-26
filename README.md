@@ -120,9 +120,9 @@ keeps the app usable on slow or unstable connections.
   scrolled away or the tab is hidden. If WebGL is unavailable or loading fails, the error is shown
   inline and the existing download button still works. External file links are not embedded in the
   viewer (CORS/availability), only uploaded files.
-- **Optional 3D gallery at `/gallery-3d/`** — the classic gallery at `/` is unchanged. The 3D page
-  offers a mode switcher:
-  - **Classic gallery** → `/` (the original responsive card grid).
+- **Optional 3D gallery at `/gallery-3d/`** — the full classic gallery at `/gallery/` is
+  unchanged. The 3D page offers a mode switcher:
+  - **Classic gallery** → `/gallery/` (the original responsive card grid).
   - **Cylindrical** (`/gallery-3d/?mode=cylindrical`, default) — cover cards arranged around the
     viewer and auto-rotating like a showroom cylinder.
   - **Spherical** (`/gallery-3d/?mode=spherical`) — cover cards on the surface of a slowly rotating
@@ -135,12 +135,32 @@ keeps the app usable on slow or unstable connections.
   Weak-device detection covers missing WebGL, `saveData`, 2G connections, `deviceMemory <= 2`,
   `hardwareConcurrency <= 2` and `prefers-reduced-motion`; reduced motion stays static until the
   visitor resumes rotation, and the original cards remain if JS, WebGL or assets fail.
-- **Rotating 3D car background on the landing hero only** — the `/` hero shows a **3D car
-  background** button only when WebGL is available. Clicking it lazily imports Three.js and draws a
-  small procedural low-poly car that rotates behind the hero at low pixel ratio; no other page
-  includes the canvas or script. Clicking again hides the canvas and pauses rendering; it also
-  pauses off-screen/in hidden tabs and respects `prefers-reduced-motion` (button appears, static
-  car, no auto-spin). With JavaScript disabled or an old browser it simply stays hidden.
+- **Rotating 3D car background on the classic gallery hero only** — the `/gallery/` hero shows a
+  **3D car background** button only when WebGL is available. Clicking it lazily imports Three.js and
+  draws a small procedural low-poly car that rotates behind the hero at low pixel ratio; no other
+  page includes the canvas or script. The curated landing page at `/` stays lightweight and loads
+  no Three.js. Clicking again hides the canvas and pauses rendering; it also pauses off-screen/in
+  hidden tabs and respects `prefers-reduced-motion` (button appears, static car, no auto-spin). With
+  JavaScript disabled or an old browser it simply stays hidden.
+
+### Curated landing page (Phase C7b)
+
+- `/` is a lightweight, curated landing page: hero intro, latest designs/renders (up to 12),
+  articles/READMEs (up to 10), videos (up to 6) and 3D files (up to 6, showing active marketplace
+  listing prices when present), each with a "View all" link, plus a join CTA and the footer.
+- Full lists keep their own pages: `/gallery/` (classic gallery), `/articles/`, `/videos/` and
+  `/files/` — all with 12-per-page pagination, `?q=` search, `?kind=` filters, `?sort=` and the
+  logged-in `?feed=following` feed.
+- Old `/` gallery links with `?q=`, `?kind=`, `?feed=` (and `?sort=`/`?page=`) permanently redirect
+  (`301`) to `/gallery/` with the original query string preserved.
+- Landing sections cache ordered post IDs with the versioned gallery cache keys
+  (`home:visual`, `home:articles`, `home:videos`, `home:files`) and hydrate fresh cards in a fixed
+  number of queries using thumbnails, `loading="lazy"`/`decoding="async"`, and no Three.js or
+  external requests. Post, project, profile, like/comment and marketplace signals invalidate the
+  shared gallery cache version.
+- Drafts and posts attached to private projects stay hidden from non-owners on the landing page and
+  every list; owners can still see their own items. Every section/page has a friendly empty state
+  with upload/browse actions so a fresh install renders cleanly.
 
 ### Marketplace (Phase 3)
 
@@ -341,7 +361,7 @@ cdsm/
 │       ├── model-viewer-runtime.js   # Three.js GLTFLoader scene, drag/zoom, cleanup
 │       ├── gallery3d.js              # /gallery-3d/ entry, capability checks, fallback controls
 │       ├── gallery3d-runtime.js      # Classic card cylinder + sphere Three.js scenes
-│       ├── car-background.js         # Landing hero opt-in entry, WebGL probe, toggle
+│       ├── car-background.js         # Gallery hero opt-in entry, WebGL probe, toggle
 │       ├── car-background-runtime.js # Procedural low-poly rotating car, hero background
 │       └── vendor/three/             # Self-hosted Three.js r170 (module core, GLTFLoader,
 │                                     # BufferGeometryUtils, MIT LICENSE) - no CDN
@@ -497,11 +517,16 @@ plan for the future API/auth boundary.
 
 | URL | Page | Access |
 | --- | --- | --- |
-| `/` | Home / Classic gallery with `?q=` search and `?kind=` filter; optional 3D car hero background | Public |
-| `/gallery-3d/?mode=classic` | Redirects to the classic gallery `/` | Public |
+| `/` | Curated landing page: hero, latest designs/renders (12), articles/READMEs (10), videos (6) and 3D files (6) with links to full lists; lightweight, no Three.js | Public; drafts/private-project items hidden |
+| `/gallery/` | Full classic gallery (12/page) with `?q=` search, `?kind=` filter, `?sort=` and `?feed=following`; optional 3D car hero background | Public; drafts/private-project items hidden |
+| `/articles/` | Full articles and READMEs list (12/page) with search, kind filter, sorting and following feed | Public; drafts/private-project items hidden |
+| `/videos/` | Full videos list (12/page) with search, sorting and following feed | Public; drafts/private-project items hidden |
+| `/files/` | Full 3D files list (12/page) with search, sorting and following feed | Public; drafts/private-project items hidden |
+| `/?q=...`, `/?kind=...`, `/?feed=following` (also `sort`/`page`) | `301` redirect to `/gallery/` preserving the query string | Public |
+| `/gallery-3d/?mode=classic` | Redirects to the classic gallery `/gallery/` | Public |
 | `/gallery-3d/` and `?mode=cylindrical` | Optional 3D cylindrical gallery (auto-rotation) with classic fallback | Public; private-project items hidden |
 | `/gallery-3d/?mode=spherical` | Optional 3D spherical gallery (auto-rotation) with classic fallback | Public; private-project items hidden |
-| `/?feed=following` | Personal following feed (falls back to Latest for guests) | Logged in |
+| `/gallery/?feed=following` | Personal following feed (falls back to Latest for guests) | Logged in |
 | `/post/new/` | Create new post (kind-aware form) | Logged in (otherwise redirected to login) |
 | `/post/<id>/` | Post detail (images/carousel, Markdown, links, optional lazy 3D model viewer, likes, comments) | Public; private-project items owner only |
 | `/post/<id>/cover/` | Visibility-checked cover image stream (GET only; used for private-project covers) | Same visibility as the post |
@@ -556,7 +581,7 @@ plan for the future API/auth boundary.
 python manage.py test
 ```
 
-Test count: **330 tests** cover registration, login/logout, password reset and safe `next`
+Test count: **340 tests** cover registration, login/logout, password reset and safe `next`
 redirects; gallery listing, empty states, search, content-kind filters, combined filters, query
 escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
@@ -576,8 +601,14 @@ viewer markup/scripts, inline model endpoint content types/bytes, GET-only restr
 non-models/missing/private-project models, owner-only private model access, `/gallery-3d/` default
 cylindrical/spherical mode switching, classic redirect, invalid-mode fallback, image-only cards,
 server-rendered classic fallback, private-project visibility, mode-preserving pagination, empty
-state, landing-hero car background markup only on `/`, and self-hosted Three.js asset presence with
-no external CDN references in our templates/scripts. Phase 3 adds 29 marketplace tests: listing
+state, classic-gallery car background markup only on `/gallery/` (the `/` landing stays
+lightweight), and self-hosted Three.js asset presence with no external CDN references in our
+templates/scripts. Phase C7b adds 10 landing-page tests: curated homepage sections and per-section
+limits, thumbnail/`loading="lazy"` output, old `/` gallery query `301` redirects preserving
+parameters, draft/private-project hiding for non-owners on `/` and every full list, homepage cache
+invalidation when posts or marketplace listings change, `/gallery/` search/filter/sort/pagination,
+`/gallery-3d/` classic link to `/gallery/`, empty states on all pages, and `/articles/`,
+`/videos/`, `/files/` filtering/pagination. Phase 3 adds 29 marketplace tests: listing
 creation for files/articles and courses, private/unsellable post rejection, lesson URL validation,
 pending order creation, 1% fee snapshots and commission-change history, mock payment, duplicate
 purchase prevention, seller self-purchase rejection, cancellation, payment adapter failure,
@@ -902,8 +933,8 @@ Kept out to stay small and reliable:
 - Draco/Meshopt-compressed glTF decoding and `.blend`/`.fbx` in-browser rendering — the self-hosted
   viewer loads standard uploaded `.glb`/`.gltf` files with Three.js `GLTFLoader`; external model
   URLs are not embedded because of CORS and availability.
-- A fixed uploaded car GLB for the landing hero — the background car is a tiny procedural
-  Three.js mesh, opt-in per visit, so it adds no model download.
+- A fixed uploaded car GLB for the classic gallery hero — the background car is a tiny procedural
+  Three.js mesh, opt-in per visit, so it adds no model download and the `/` landing never loads it.
 - 3D gallery cards show posts that have a cover image (as the visible classic gallery cards do);
   pagination is 12 per page and animation runs only while the stage is on screen.
 

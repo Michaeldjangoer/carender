@@ -18,7 +18,7 @@
 
   <header class="site-header">
     <nav class="nav glass" aria-label="Main navigation">
-      <a class="brand" href="{% url 'gallery' %}">
+      <a class="brand" href="{% url 'home' %}">
         <span class="brand-mark" aria-hidden="true">CA</span>
         <span class="brand-text">Carender<span class="brand-sub">by Caromputer</span></span>
       </a>
@@ -109,6 +109,14 @@
   <footer class="site-footer">
     <p>Carender — Car Design Social Media by Caromputer. Share the process, inspire the next design.</p>
     <nav class="footer-links" aria-label="Footer">
+      <a href="{% url 'gallery' %}">Gallery</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="{% url 'article_list' %}">Articles</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="{% url 'video_list' %}">Videos</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="{% url 'file_list' %}">3D Files</a>
+      <span aria-hidden="true">&middot;</span>
       <a href="{% url 'about' %}">About</a>
       <span aria-hidden="true">&middot;</span>
       <a href="{% url 'contact' %}">Contact</a>

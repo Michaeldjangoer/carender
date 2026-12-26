@@ -3,7 +3,11 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
-    path("", views.gallery, name="gallery"),
+    path("", views.home, name="home"),
+    path("gallery/", views.gallery, name="gallery"),
+    path("articles/", views.article_list, name="article_list"),
+    path("videos/", views.video_list, name="video_list"),
+    path("files/", views.file_list, name="file_list"),
     path("gallery-3d/", views.gallery_3d, name="gallery_3d"),
     path("post/new/", views.post_create, name="post_create"),
     path("post/<int:pk>/", views.post_detail, name="post_detail"),

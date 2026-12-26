@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+
+{% block title %}{{ section_title }} - Carender{% endblock %}
+{% block meta_description %}{{ section_description }}{% endblock %}
+
+{% block content %}
+  <section class="page-head">
+    <div>
+      <span class="eyebrow">Browse Carender</span>
+      <h1>{{ section_title }}</h1>
+      <p class="muted">{{ section_description }}</p>
+    </div>
+    <div class="action-row">
+      <a class="btn btn-glass" href="{% url 'gallery' %}">Classic gallery</a>
+      {% if user.is_authenticated %}
+        <a class="btn btn-primary" href="{% url 'post_create' %}">Upload</a>
+      {% else %}
+        <a class="btn btn-glass" href="{% url 'register' %}">Create free account</a>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if user.is_authenticated %}
+    <nav class="feed-tabs" aria-label="{{ section_title }} feed">
+      <a class="chip{% if current_feed == 'latest' %} is-active{% endif %}"
+         href="{% url list_url_name %}{% querystring feed=None page=None %}"
+         {% if current_feed == 'latest' %}aria-current="page"{% endif %}>Latest</a>
+      <a class="chip{% if current_feed == 'following' %} is-active{% endif %}"
+         href="{% url list_url_name %}{% querystring feed='following' page=None %}"
+         {% if current_feed == 'following' %}aria-current="page"{% endif %}>Following</a>
+    </nav>
+  {% endif %}
+
+  <form class="gallery-tools glass" method="get" action="{% url list_url_name %}" role="search">
+    {% if current_feed == 'following' %}
+      <input type="hidden" name="feed" value="following">
+    {% endif %}
+    {% if selected_kind %}
+      <input type="hidden" name="kind" value="{{ selected_kind }}">
+    {% endif %}
+    {% if selected_sort != 'newest' %}
+      <input type="hidden" name="sort" value="{{ selected_sort }}">
+    {% endif %}
+    <div class="gallery-search-row">
+      <label class="visually-hidden" for="content-q">Search {{ section_title }}</label>
+      <input class="field-input gallery-search"
+             id="content-q"
+             type="search"
+             name="q"
+             value="{{ search_query }}"
+             maxlength="100"
+             placeholder="Search {{ section_title|lower }}, designers or projects.">
+      <button class="btn btn-primary" type="submit">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        Search
+      </button>
+      {% if is_filtered %}
+        <a class="btn btn-glass" href="{% url list_url_name %}{% querystring q=None kind=None page=None %}">Clear</a>
+      {% endif %}
+    </div>
+
+    <div class="kind-filter" role="group" aria-label="Filter by content type">
+      <span class="filter-label">Type</span>
+      <a class="chip chip-sm{% if not selected_kind %} is-active{% endif %}"
+         href="{% url list_url_name %}{% querystring kind=None page=None %}"
+         {% if not selected_kind %}aria-current="true"{% endif %}>All</a>
+      {% for value, label in kind_choices %}
+        <a class="chip chip-sm{% if selected_kind == value %} is-active{% endif %}"
+           href="{% url list_url_name %}{% querystring kind=value page=None %}"
+           {% if selected_kind == value %}aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </div>
+
+    <div class="sort-filter" role="group" aria-label="Sort {{ section_title }}">
+      <span class="filter-label">Sort</span>
+      {% for value, label in sort_choices %}
+        <a class="chip chip-sm{% if selected_sort == value %} is-active{% endif %}"
+           href="{% url list_url_name %}{% querystring sort=value page=None %}"
+           {% if selected_sort == value %}aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </div>
+  </form>
+
+  <div class="section-head">
+    <h2>
+      {% if search_query %}
+        Search results for &ldquo;{{ search_query }}&rdquo;{% if selected_kind %} in {{ selected_kind_label }}{% endif %}
+      {% elif selected_kind %}
+        {{ selected_kind_label }}
+      {% elif current_feed == 'following' %}
+        From designers you follow
+      {% else %}
+        {{ section_heading }}
+      {% endif %}
+    </h2>
+    <span class="count-pill">{{ total_posts }} result{{ total_posts|pluralize }}</span>
+  </div>
+
+  {% if page_obj.object_list %}
+    <div class="post-grid">
+      {% for post in page_obj %}
+        {% include "posts/_post_card.html" %}
+      {% endfor %}
+    </div>
+    {% include "partials/pagination.html" %}
+  {% elif is_filtered %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M8 11h6"/></svg>
+      </div>
+      <h2>No results found</h2>
+      <p>
+        Nothing matches{% if search_query %} &ldquo;{{ search_query }}&rdquo;{% endif %}{% if selected_kind %} in {{ selected_kind_label }}{% endif %}.
+        Try a different search or clear the filters.
+      </p>
+      <a class="btn btn-primary" href="{% url list_url_name %}{% querystring q=None kind=None page=None %}">Clear filters</a>
+    </div>
+  {% elif current_feed == 'following' %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-9 9"/></svg>
+      </div>
+      <h2>Your following feed is quiet</h2>
+      <p>Follow car designers to see their latest work here. Their posts and yours will appear in this feed.</p>
+      <a class="btn btn-primary" href="{% url list_url_name %}">Explore the latest</a>
+    </div>
+  {% else %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5Z"/><path d="M8 10h8"/><path d="M8 14h8"/></svg>
+      </div>
+      <h2>{{ empty_title }}</h2>
+      <p>{{ empty_copy }}</p>
+      <div class="empty-actions">
+        {% if user.is_authenticated %}
+          <a class="btn btn-primary" href="{% url 'post_create' %}">Upload to Carender</a>
+          <a class="btn btn-glass" href="{% url 'gallery' %}">Browse the gallery</a>
+        {% else %}
+          <a class="btn btn-primary" href="{% url 'register' %}">Create an account</a>
+          <a class="btn btn-glass" href="{% url 'gallery' %}">Browse the gallery</a>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}

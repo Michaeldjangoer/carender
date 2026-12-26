@@ -5,6 +5,7 @@ import zlib
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -1906,7 +1907,7 @@ class GallerySortTests(TestCase):
         )
         self.assertContains(
             response,
-            'href="/?q=Sorted+batch&amp;kind=sketch&amp;sort=liked"',
+            'href="/gallery/?q=Sorted+batch&amp;kind=sketch&amp;sort=liked"',
         )
 
         page_two = self.client.get(
@@ -2372,6 +2373,385 @@ class GalleryCachingTests(MediaTestCase):
             GALLERY_CACHE, "classic", 0, "", "latest", "", "", "newest"
         )
         self.assertIsNone(cache.get(key))
+
+
+class LandingPageTests(MediaTestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.maya = User.objects.create_user(
+            "landing-maya", password="design-pass-123"
+        )
+        self.maya.profile.display_name = "Maya Landing"
+        self.maya.profile.save()
+        self.reza = User.objects.create_user(
+            "landing-reza", password="design-pass-123"
+        )
+
+    def _post(self, title, kind=Post.Kind.RENDER_3D, **extra):
+        return Post.objects.create(
+            author=self.maya,
+            kind=kind,
+            title=title,
+            **extra,
+        )
+
+    def test_homepage_renders_curated_landing_sections(self):
+        visual = self._post("Landing render", Post.Kind.RENDER_3D)
+        PostImage.objects.create(
+            post=visual, image=make_image("landing.png"), order=0
+        )
+        article = self._post(
+            "Landing article",
+            Post.Kind.ARTICLE,
+            description="A short process breakdown.",
+            body="Full article body.",
+        )
+        video = self._post(
+            "Landing video",
+            Post.Kind.VIDEO,
+            video_url="https://example.com/watch",
+        )
+        file_post = self._post("Landing file", Post.Kind.FILE)
+
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "posts/home.html")
+        for text in (
+            "Designs &amp; renders",
+            "Articles &amp; READMEs",
+            "Video courses &amp; timelapses",
+            "3D files &amp; marketplace picks",
+            "Join Carender",
+            "Landing render",
+            "Landing article",
+            "A short process breakdown.",
+            "Landing video",
+            "Landing file",
+            "Maya Landing",
+        ):
+            self.assertContains(response, text)
+        for url in (
+            reverse("gallery"),
+            reverse("article_list"),
+            reverse("video_list"),
+            reverse("file_list"),
+            reverse("post_create"),
+            reverse("marketplace:list"),
+            reverse("about"),
+        ):
+            self.assertContains(response, f'href="{url}"')
+        for post in (visual, article, video, file_post):
+            self.assertIn(post, response.context["visual_posts"] + response.context["article_posts"] + response.context["video_posts"] + response.context["file_posts"])
+
+        # The landing page stays lightweight: no Three.js import map or hero car fetch.
+        self.assertNotContains(response, "three.module.min.js")
+        self.assertNotContains(response, "js/car-background.js")
+        self.assertNotContains(response, "data-car-bg")
+
+    def test_homepage_limits_each_section(self):
+        for index in range(13):
+            self._post(f"Visual extra {index:02d}", Post.Kind.RENDER_3D)
+        for index in range(11):
+            self._post(f"Article extra {index:02d}", Post.Kind.ARTICLE)
+        for index in range(7):
+            self._post(f"Video extra {index:02d}", Post.Kind.VIDEO)
+        for index in range(7):
+            self._post(f"File extra {index:02d}", Post.Kind.FILE)
+
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["visual_posts"]), 12)
+        self.assertEqual(len(response.context["article_posts"]), 10)
+        self.assertEqual(len(response.context["video_posts"]), 6)
+        self.assertEqual(len(response.context["file_posts"]), 6)
+        for omitted in (
+            "Visual extra 00",
+            "Article extra 00",
+            "Video extra 00",
+            "File extra 00",
+        ):
+            self.assertNotContains(response, omitted)
+        for shown in (
+            "Visual extra 12",
+            "Article extra 10",
+            "Video extra 06",
+            "File extra 06",
+        ):
+            self.assertContains(response, shown)
+
+    def test_homepage_uses_thumbnails_and_lazy_loading(self):
+        post = self._post("Thumbnail landing render", Post.Kind.RENDER_3D)
+        image = PostImage.objects.create(
+            post=post,
+            image=make_image("landing-original.png"),
+            thumbnail=make_image("landing-thumb.webp", image_format="WEBP"),
+            order=0,
+        )
+        response = self.client.get("/")
+        self.assertContains(response, f'src="{image.thumbnail_url}"')
+        self.assertNotContains(response, image.image.url)
+        self.assertContains(response, 'loading="lazy"')
+        self.assertContains(response, 'decoding="async"')
+
+    def test_old_gallery_page_query_urls_redirect_to_gallery(self):
+        cases = (
+            {"q": "coupe"},
+            {"kind": "sketch"},
+            {"feed": "following"},
+            {"q": "coupe", "kind": "render3d", "sort": "liked", "page": "2"},
+        )
+        for params in cases:
+            with self.subTest(params=params):
+                response = self.client.get("/", params)
+                self.assertEqual(response.status_code, 301)
+                self.assertEqual(
+                    response["Location"],
+                    f'{reverse("gallery")}?{urlencode(params)}',
+                )
+
+        landing = self.client.get("/")
+        self.assertEqual(landing.status_code, 200)
+        self.assertTemplateUsed(landing, "posts/home.html")
+
+    def test_drafts_and_private_project_items_hidden_from_non_owners(self):
+        public_project = Project.objects.create(
+            owner=self.maya, title="Public Landing Project"
+        )
+        private_project = Project.objects.create(
+            owner=self.maya,
+            title="Private Landing Project",
+            visibility="private",
+        )
+        published = {}
+        secrets = []
+        for kind, slug in (
+            (Post.Kind.RENDER_3D, "visual"),
+            (Post.Kind.ARTICLE, "article"),
+            (Post.Kind.VIDEO, "video"),
+            (Post.Kind.FILE, "file"),
+        ):
+            published[kind] = self._post(
+                f"Landing public {slug}", kind, project=public_project
+            )
+            draft = self._post(
+                f"Landing secret draft {slug}", kind, is_draft=True
+            )
+            private = self._post(
+                f"Landing secret private {slug}", kind, project=private_project
+            )
+            secrets.extend([draft.title, private.title])
+
+        pages = ("/", reverse("gallery"), "/articles/", "/videos/", "/files/")
+        for viewer in (None, self.reza):
+            if viewer is None:
+                self.client.logout()
+            else:
+                self.client.force_login(viewer)
+            for url in pages:
+                with self.subTest(viewer=viewer, url=url):
+                    response = self.client.get(url)
+                    self.assertEqual(response.status_code, 200)
+                    for post in published.values():
+                        if url == "/":
+                            self.assertContains(response, post.title)
+                        elif url == reverse("gallery"):
+                            self.assertContains(response, post.title)
+                        elif url == "/articles/" and post.kind in Post.BODY_KINDS:
+                            self.assertContains(response, post.title)
+                        elif url == "/videos/" and post.kind == Post.Kind.VIDEO:
+                            self.assertContains(response, post.title)
+                        elif url == "/files/" and post.kind == Post.Kind.FILE:
+                            self.assertContains(response, post.title)
+                    for secret in secrets:
+                        self.assertNotContains(response, secret)
+
+        self.client.force_login(self.maya)
+        owner = self.client.get("/")
+        for secret in secrets:
+            self.assertContains(owner, secret)
+
+    def test_homepage_cache_invalidated_when_post_or_listing_changes(self):
+        self._post("Original landing design", Post.Kind.RENDER_3D)
+        response = self.client.get("/")
+        self.assertContains(response, "Original landing design")
+        visual_key = versioned_cache_key(GALLERY_CACHE, "home:visual", 0)
+        cached_ids = cache.get(visual_key)
+        self.assertIsInstance(cached_ids, list)
+        self.assertEqual(len(cached_ids), 1)
+
+        self._post("Fresh landing design", Post.Kind.RENDER_3D)
+        response = self.client.get("/")
+        self.assertContains(response, "Fresh landing design")
+        fresh_ids = cache.get(versioned_cache_key(GALLERY_CACHE, "home:visual", 0))
+        self.assertIsInstance(fresh_ids, list)
+        self.assertEqual(len(fresh_ids), 2)
+
+        # Marketplace listing changes also invalidate homepage section data.
+        file_post = self._post(
+            "Priced landing file",
+            Post.Kind.FILE,
+            project_file=SimpleUploadedFile("landing-file.blend", b"BLEND"),
+        )
+        response = self.client.get("/")
+        self.assertContains(response, "Priced landing file")
+        self.assertNotContains(response, "USD 42.00")
+
+        from marketplace.models import Product
+
+        Product.objects.create(
+            seller=self.maya,
+            post=file_post,
+            kind=Product.Kind.FILE,
+            price="42.00",
+        )
+        response = self.client.get("/")
+        self.assertContains(response, "USD 42.00")
+
+    def test_gallery_page_works_with_filters_sort_and_pagination(self):
+        now = timezone.now()
+        sketches = []
+        for index in range(13):
+            post = self._post(f"Gallery batch {index:02d}", Post.Kind.SKETCH)
+            Post.objects.filter(pk=post.pk).update(
+                created_at=now - timedelta(minutes=index)
+            )
+            sketches.append(post)
+        self._post("Gallery article extra", Post.Kind.ARTICLE)
+
+        first = self.client.get("/gallery/")
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first.context["total_posts"], 14)
+        self.assertEqual(len(first.context["page_obj"]), 12)
+        self.assertContains(first, "Gallery batch 00")
+
+        second = self.client.get("/gallery/", {"page": "2"})
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(len(second.context["page_obj"]), 2)
+        self.assertContains(second, "Gallery batch 12")
+        self.assertNotContains(second, "Gallery article extra")
+
+        filtered = self.client.get(
+            "/gallery/",
+            {"q": "Gallery batch", "kind": "sketch", "sort": "oldest"},
+        )
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(filtered.context["total_posts"], 13)
+        self.assertEqual(filtered.context["selected_kind"], "sketch")
+        self.assertEqual(filtered.context["selected_sort"], "oldest")
+        self.assertEqual(
+            filtered.context["page_obj"][0].title, "Gallery batch 12"
+        )
+        self.assertContains(filtered, "sort=liked")
+        self.assertNotContains(filtered, "Gallery article extra")
+
+    def test_gallery_3d_classic_link_points_to_gallery(self):
+        response = self.client.get(reverse("gallery_3d"))
+        self.assertContains(response, f'href="{reverse("gallery")}"')
+        self.assertContains(response, "Classic gallery")
+
+
+class LandingEmptyStateTests(MediaTestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_homepage_and_section_empty_states_render_cleanly(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        for text in (
+            "No designs yet",
+            "No articles yet",
+            "No videos yet",
+            "No 3D files yet",
+            "Upload a design",
+        ):
+            self.assertContains(response, text)
+        for url in (
+            reverse("gallery"),
+            reverse("article_list"),
+            reverse("video_list"),
+            reverse("file_list"),
+        ):
+            self.assertContains(response, f'href="{url}"')
+
+        for url, title in (
+            ("/articles/", "No articles yet"),
+            ("/videos/", "No videos yet"),
+            ("/files/", "No 3D files yet"),
+        ):
+            with self.subTest(url=url):
+                page = self.client.get(url)
+                self.assertEqual(page.status_code, 200)
+                self.assertContains(page, title)
+
+
+class ContentListPageTests(MediaTestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.author = User.objects.create_user(
+            "list-author", password="design-pass-123"
+        )
+        self.author.profile.display_name = "List Author"
+        self.author.profile.save()
+
+    def _post(self, title, kind, **extra):
+        return Post.objects.create(
+            author=self.author,
+            kind=kind,
+            title=title,
+            **extra,
+        )
+
+    def test_articles_videos_and_files_full_lists_filter_and_paginate(self):
+        now = timezone.now()
+        for index in range(13):
+            post = self._post(f"List article {index:02d}", Post.Kind.ARTICLE)
+            Post.objects.filter(pk=post.pk).update(
+                created_at=now - timedelta(minutes=index)
+            )
+        readme = self._post(
+            "List readme extra", Post.Kind.README, body="Readme body text."
+        )
+        video = self._post("List video extra", Post.Kind.VIDEO)
+        file_post = self._post("List file extra", Post.Kind.FILE)
+
+        articles = self.client.get("/articles/")
+        self.assertEqual(articles.status_code, 200)
+        self.assertTemplateUsed(articles, "posts/content_list.html")
+        self.assertEqual(articles.context["total_posts"], 14)
+        self.assertEqual(len(articles.context["page_obj"]), 12)
+        self.assertContains(articles, "List article 00")
+        self.assertNotContains(articles, video.title)
+        self.assertNotContains(articles, file_post.title)
+
+        article_page_two = self.client.get("/articles/", {"page": "2"})
+        self.assertEqual(len(article_page_two.context["page_obj"]), 2)
+        self.assertContains(article_page_two, "List article 12")
+
+        readme_filter = self.client.get("/articles/", {"kind": "readme"})
+        self.assertEqual(readme_filter.context["total_posts"], 1)
+        self.assertContains(readme_filter, readme.title)
+        self.assertNotContains(readme_filter, "List article 00")
+
+        videos = self.client.get("/videos/")
+        self.assertEqual(videos.status_code, 200)
+        self.assertEqual(videos.context["total_posts"], 1)
+        self.assertContains(videos, video.title)
+        self.assertNotContains(videos, readme.title)
+
+        files = self.client.get("/files/")
+        self.assertEqual(files.status_code, 200)
+        self.assertEqual(files.context["total_posts"], 1)
+        self.assertContains(files, file_post.title)
+        self.assertNotContains(files, video.title)
+
+        oldest = self.client.get("/articles/", {"sort": "oldest"})
+        self.assertEqual(oldest.context["selected_sort"], "oldest")
+        self.assertEqual(
+            oldest.context["page_obj"][0].title, "List article 12"
+        )
 
 
 class PostTaskTests(MediaTestCase):
