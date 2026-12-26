@@ -1,10 +1,14 @@
+import re
+
 from django import forms
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
+from accounts.models import Profile
 from cdsm.validators import HTTP_URL_VALIDATOR
 
 from .models import Product, ProductVideo
+from .payments import gateway_choices
 
 INPUT_CLASS = "field-input"
 
@@ -134,3 +138,111 @@ class CourseForm(forms.ModelForm):
                 for index, url in enumerate(urls)
             ]
         )
+
+
+class SellerPaymentSettingsForm(forms.ModelForm):
+    """Seller payment preferences and optional direct-bank transfer details."""
+
+    enabled_gateways = forms.MultipleChoiceField(
+        required=False,
+        choices=(),
+        widget=forms.CheckboxSelectMultiple,
+        label="Allowed gateways",
+        help_text=(
+            "Leave all unchecked to allow the platform default gateways. "
+            "Choose specific gateways to restrict which ones buyers can use."
+        ),
+    )
+
+    class Meta:
+        model = Profile
+        fields = (
+            "payment_mode",
+            "enabled_gateways",
+            "bank_account_name",
+            "bank_card_number",
+            "bank_iban",
+        )
+        widgets = {
+            "payment_mode": forms.Select(attrs={"class": INPUT_CLASS}),
+            "bank_account_name": forms.TextInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "placeholder": "Name on the bank account",
+                    "autocomplete": "name",
+                }
+            ),
+            "bank_card_number": forms.TextInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "placeholder": "e.g. 6037 1234 5678 9012",
+                    "inputmode": "numeric",
+                    "autocomplete": "off",
+                }
+            ),
+            "bank_iban": forms.TextInput(
+                attrs={
+                    "class": INPUT_CLASS,
+                    "placeholder": "IR...",
+                    "autocomplete": "off",
+                }
+            ),
+        }
+        labels = {
+            "payment_mode": "Payment mode",
+            "bank_account_name": "Account holder name",
+            "bank_card_number": "Bank card number",
+            "bank_iban": "IBAN (optional)",
+        }
+        help_texts = {
+            "payment_mode": (
+                "Platform checkout charges the platform commission. Direct "
+                "bank transfer shows your bank details to buyers and has 0% "
+                "platform commission."
+            ),
+            "bank_account_name": "Shown to buyers with your bank details.",
+            "bank_card_number": "Shown to buyers when direct bank mode is selected; masked in admin.",
+            "bank_iban": "Shown to buyers when direct bank mode is selected; masked in admin.",
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["enabled_gateways"].choices = gateway_choices()
+        if self.instance and self.instance.pk and not self.is_bound:
+            self.initial["enabled_gateways"] = (
+                self.instance.enabled_gateways or []
+            )
+
+    def clean_enabled_gateways(self):
+        selected = self.cleaned_data.get("enabled_gateways") or []
+        valid_names = {name for name, _label in gateway_choices()}
+        return [name for name in selected if name in valid_names]
+
+    def clean_bank_card_number(self):
+        raw = self.cleaned_data.get("bank_card_number", "")
+        compact = re.sub(r"[\s-]+", "", raw)
+        if compact and not compact.isdigit():
+            raise ValidationError("Use digits only for the card number.")
+        if compact and not (12 <= len(compact) <= 19):
+            raise ValidationError("Enter a valid card number (12 to 19 digits).")
+        return compact
+
+    def clean_bank_iban(self):
+        raw = self.cleaned_data.get("bank_iban", "")
+        compact = re.sub(r"\s+", "", raw).upper()
+        if compact and not compact.isalnum():
+            raise ValidationError("Use letters and digits only for the IBAN.")
+        if compact and not (15 <= len(compact) <= 34):
+            raise ValidationError("Enter a valid IBAN (15 to 34 characters).")
+        return compact
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("payment_mode") == Profile.PaymentMode.DIRECT_BANK and not (
+            cleaned.get("bank_card_number") or cleaned.get("bank_iban")
+        ):
+            self.add_error(
+                "bank_card_number",
+                "Add a bank card number or IBAN for direct bank transfers.",
+            )
+        return cleaned

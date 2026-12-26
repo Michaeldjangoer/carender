@@ -333,7 +333,35 @@ MAX_RESUME_SIZE = 5 * 1024 * 1024  # 5 MB per resume PDF
 # their own fee snapshot, so changing this never rewrites past orders.
 MARKETPLACE_COMMISSION_RATE = os.environ.get("MARKETPLACE_COMMISSION_RATE", "0.01")
 MARKETPLACE_DEFAULT_CURRENCY = os.environ.get("MARKETPLACE_DEFAULT_CURRENCY", "USD")
-# Replace with another marketplace.payments.PaymentAdapter dotted path later.
+# Legacy custom adapter override used only when PAYMENT_GATEWAYS_ENABLED is empty.
+# Real gateway placeholders are resolved through marketplace.payments.registry.
 MARKETPLACE_PAYMENT_ADAPTER = os.environ.get(
     "MARKETPLACE_PAYMENT_ADAPTER", "marketplace.payments.MockPaymentAdapter"
+)
+
+# Payment gateway placeholders: disabled by default. A gateway must be listed
+# in PAYMENT_GATEWAYS_ENABLED AND have its required settings set before the
+# registry will offer it. Empty PAYMENT_GATEWAYS_ENABLED keeps MockPaymentAdapter.
+PAYMENT_GATEWAYS_ENABLED = os.environ.get("PAYMENT_GATEWAYS_ENABLED", "")
+
+ZARINPAL_MERCHANT_ID = os.environ.get("ZARINPAL_MERCHANT_ID", "")
+ZARINPAL_CALLBACK_URL = os.environ.get("ZARINPAL_CALLBACK_URL", "")
+ZARINPAL_SANDBOX = env_bool("ZARINPAL_SANDBOX", True)
+
+PAYPAL_CLIENT_ID = os.environ.get("PAYPAL_CLIENT_ID", "")
+PAYPAL_CLIENT_SECRET = os.environ.get("PAYPAL_CLIENT_SECRET", "")
+PAYPAL_MODE = os.environ.get("PAYPAL_MODE", "sandbox")
+
+CRYPTO_PROVIDER = os.environ.get("CRYPTO_PROVIDER", "")
+CRYPTO_API_KEY = os.environ.get("CRYPTO_API_KEY", "")
+CRYPTO_IPN_SECRET = os.environ.get("CRYPTO_IPN_SECRET", "")
+
+IDPAY_API_KEY = os.environ.get("IDPAY_API_KEY", "")
+IDPAY_SANDBOX = env_bool("IDPAY_SANDBOX", True)
+NEXTPAY_API_KEY = os.environ.get("NEXTPAY_API_KEY", "")
+PAYPING_API_KEY = os.environ.get("PAYPING_API_KEY", "")
+
+# Direct bank transfer is hidden/disabled unless explicitly enabled.
+MARKETPLACE_DIRECT_BANK_ENABLED = env_bool(
+    "MARKETPLACE_DIRECT_BANK_ENABLED", False
 )

@@ -83,6 +83,35 @@
               Manage listing
             </a>
           {% endif %}
+        {% elif product.is_active and direct_bank %}
+          <div class="direct-bank-box" aria-label="Direct bank payment details">
+            <h2>Pay by direct bank transfer</h2>
+            <p class="muted">
+              Carender takes 0% platform commission on direct-bank sales. Pay the seller
+              directly using the details below.
+            </p>
+            {% if direct_bank.account_name %}
+              <div class="direct-bank-row">
+                <span>Account holder</span>
+                <strong>{{ direct_bank.account_name }}</strong>
+              </div>
+            {% endif %}
+            {% if direct_bank.card_number %}
+              <div class="direct-bank-row">
+                <span>Card number</span>
+                <strong>{{ direct_bank.card_number }}</strong>
+              </div>
+            {% endif %}
+            {% if direct_bank.iban %}
+              <div class="direct-bank-row">
+                <span>IBAN</span>
+                <strong>{{ direct_bank.iban }}</strong>
+              </div>
+            {% endif %}
+            <p class="muted">
+              After transferring, contact the seller to arrange access to your purchase.
+            </p>
+          </div>
         {% elif product.is_active %}
           {% if user.is_authenticated %}
             <form method="post" action="{% url 'marketplace:buy' pk=product.pk %}">

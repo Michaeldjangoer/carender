@@ -40,12 +40,40 @@ def resume_upload_path(instance, filename):
     return f"resumes/{today:%Y/%m}/{uuid.uuid4().hex}{ext}"
 
 
+def _compact_card_number(value):
+    return "".join(ch for ch in (value or "") if ch.isdigit())
+
+
+def mask_bank_card(value):
+    """Mask a bank card number so only the last four digits are visible."""
+    digits = _compact_card_number(value)
+    if not digits:
+        return ""
+    if len(digits) <= 4:
+        return f"**** {digits}"
+    return f"**** **** **** {digits[-4:]}"
+
+
+def mask_bank_iban(value):
+    """Mask an IBAN, keeping only the country prefix and last four characters."""
+    compact = "".join(ch for ch in (value or "") if ch.isalnum()).upper()
+    if not compact:
+        return ""
+    if len(compact) <= 8:
+        return "****"
+    return f"{compact[:2]}****{compact[-4:]}"
+
+
 class Profile(models.Model):
     """Extra public information about a user.
 
     Kept separate from Django's User model so the MVP can grow (avatar,
     links, bio) without touching auth internals.
     """
+
+    class PaymentMode(models.TextChoices):
+        PLATFORM = "platform", "Platform checkout"
+        DIRECT_BANK = "direct_bank", "Direct bank transfer"
 
     user = models.OneToOneField(
         User,
@@ -96,6 +124,21 @@ class Profile(models.Model):
         validators=[FileExtensionValidator(["pdf"])],
         help_text="Optional PDF resume, up to 5 MB.",
     )
+    # Marketplace seller payment preferences. Direct bank UI is exposed only
+    # when MARKETPLACE_DIRECT_BANK_ENABLED is true.
+    payment_mode = models.CharField(
+        max_length=20,
+        choices=PaymentMode.choices,
+        default=PaymentMode.PLATFORM,
+    )
+    enabled_gateways = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Gateway names this seller allows; empty means platform default.",
+    )
+    bank_account_name = models.CharField(max_length=100, blank=True)
+    bank_card_number = models.CharField(max_length=32, blank=True)
+    bank_iban = models.CharField(max_length=34, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -128,6 +171,21 @@ class Profile(models.Model):
     @property
     def has_social_links(self):
         return bool(self.social_links)
+
+    @property
+    def has_direct_bank_details(self):
+        return bool(
+            (self.bank_card_number or "").strip()
+            or (self.bank_iban or "").strip()
+        )
+
+    @property
+    def masked_bank_card(self):
+        return mask_bank_card(self.bank_card_number)
+
+    @property
+    def masked_bank_iban(self):
+        return mask_bank_iban(self.bank_iban)
 
     @property
     def completeness(self):

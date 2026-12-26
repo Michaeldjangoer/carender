@@ -149,10 +149,14 @@ keeps the app usable on slow or unstable connections.
   video course from the seller dashboard. Private-project posts cannot be listed.
 - **Marketplace browsing** — `/marketplace/` lists active products with covers, seller names,
   prices and a clear **View & buy** action. Inactive listings are hidden from the public list.
-- **Mock checkout** — **Buy** creates a `pending` order and opens a checkout page. The mock
-  gateway marks it `paid` and stores a payment reference; buyers can also cancel a pending order.
-  No real money is charged. The payment adapter is isolated behind
-  `marketplace.payments.PaymentAdapter`, so a real gateway can replace the mock later.
+- **Checkout & payment gateways** — **Buy** creates a `pending` order and opens a checkout page that
+  offers only gateways matching the order currency (`USD` or `TOMAN`). Gateways are disabled by
+  default: an empty `PAYMENT_GATEWAYS_ENABLED` keeps `MockPaymentAdapter`, which marks development
+  orders `paid` with a mock reference and charges no real money. Real gateway adapters (ZarinPal,
+  PayPal, Crypto, IDPay, NextPay, PayPing) are safe placeholders behind the same
+  `marketplace.payments.PaymentAdapter` boundary; they make no network calls and raise clear
+  `GatewayNotConfigured`/`GatewayNotImplemented` errors until live APIs are implemented. See
+  [Payment gateways](#payment-gateways).
 - **Order snapshots** — each order stores `amount`, `currency`, `commission_rate` and
   `platform_fee` at creation time. Changing the commission percentage later never rewrites old
   orders. The default commission is **1%** and is configurable.
@@ -161,6 +165,10 @@ keeps the app usable on slow or unstable connections.
   `/post/<id>/download/` and `/post/<id>/model/` requests also enforce the entitlement.
 - **Seller dashboard** — `/marketplace/seller/` lists the seller's products with sales count,
   gross sales, platform fees, net earnings, active/inactive state, recent sales, and manage links.
+- **Direct-bank seller mode (opt-in)** — hidden/disabled unless `MARKETPLACE_DIRECT_BANK_ENABLED`
+  is `true`; when enabled, sellers can choose `direct_bank` (0% platform commission), save
+  allowed gateways and bank details in the seller dashboard, and buyers see those details on
+  eligible product/checkout pages. Bank card numbers and IBANs are masked in admin and never logged.
 - **Storage-ready media** — course covers and uploads use Django's default media storage alias. The
   backend and options are environment-configurable (`DJANGO_MEDIA_STORAGE_BACKEND`,
   `DJANGO_MEDIA_STORAGE_OPTIONS`, `DJANGO_MEDIA_URL`), so media can move to object storage without
@@ -297,7 +305,14 @@ cdsm/
 │   └── tests.py
 ├── marketplace/              # Phase 3: paid products, courses, mock checkout, seller dashboard
 │   ├── models.py             # Product, ProductVideo, Order (fee/commission snapshots)
-│   ├── payments.py           # PaymentAdapter boundary + MockPaymentAdapter
+│   ├── payments/             # Payment adapter package: base, mock, placeholder gateways, registry
+│   │   ├── base.py           # PaymentAdapter, PaymentResult, GatewayNotConfigured/NotImplemented
+│   │   ├── mock.py           # MockPaymentAdapter (default when no real gateway enabled)
+│   │   ├── zarinpal.py       # ZarinPalAdapter placeholder (TOMAN/IRR)
+│   │   ├── paypal.py         # PayPalAdapter placeholder (USD)
+│   │   ├── crypto.py         # CryptoAdapter placeholder (USD)
+│   │   ├── iran_alt.py       # IDPayAdapter, NextPayAdapter, PayPingAdapter placeholders
+│   │   └── registry.py       # Name→class registry, enabled gateway lookup, currency matching
 │   ├── services.py           # Order creation, fee calculation, payment/cancel business logic
 │   ├── access.py             # Purchase lookups and post-content entitlement helpers
 │   ├── forms.py              # Post listing + video course forms/validation
@@ -345,7 +360,7 @@ cdsm/
 | Model | Purpose |
 | --- | --- |
 | `auth.User` | Django's built-in user (username, email, password). |
-| `accounts.Profile` | One-to-one with `User`: `display_name`, `headline`, `bio`, `location`, `website`, `instagram_url`, `artstation_url`, `behance_url`, `linkedin_url`, `avatar`, `resume` (Markdown), `resume_file` (PDF). Created automatically. |
+| `accounts.Profile` | One-to-one with `User`: `display_name`, `headline`, `bio`, `location`, `website`, `instagram_url`, `artstation_url`, `behance_url`, `linkedin_url`, `avatar`, `resume` (Markdown), `resume_file` (PDF), `payment_mode` (`platform`/`direct_bank`), `enabled_gateways` (seller preference list), `bank_account_name`, `bank_card_number`, `bank_iban` (masked in admin). Created automatically. |
 | `accounts.Follow` | `follower` → `following` unique pair, with a check constraint preventing self-follow. |
 | `projects.Project` | `owner`, `title`, unique `slug`, `summary`, `visibility` (`public`/`private`), timestamps. |
 | `posts.Post` | `author`, `kind`, optional `project` + `order_in_project`, `title`, `description`, Markdown `body`, optional `video_url`/`external_url` (http/https only), optional `project_file` (+ original filename), timestamps. |
@@ -523,10 +538,11 @@ plan for the future API/auth boundary.
 | `/marketplace/` | Marketplace listings (active products) | Public |
 | `/marketplace/p/<uuid>/` | Product detail, preview, buy button and purchased content | Public; inactive listing owner/buyer only |
 | `/marketplace/p/<uuid>/buy/` | Create or reuse a pending order (POST) | Logged in |
-| `/marketplace/orders/<uuid>/checkout/` | Mock checkout page | Buyer only |
-| `/marketplace/orders/<uuid>/pay/` | Complete mock payment (POST) | Buyer only |
+| `/marketplace/orders/<uuid>/checkout/` | Checkout page with currency-matched gateways or direct-bank details | Buyer only |
+| `/marketplace/orders/<uuid>/pay/` | Complete payment (POST) | Buyer only |
 | `/marketplace/orders/<uuid>/cancel/` | Cancel a pending order (POST) | Buyer only |
-| `/marketplace/seller/` | Seller dashboard: listings, sales, fees and earnings | Logged in |
+| `/marketplace/seller/` | Seller dashboard: listings, sales, fees, earnings, payment options (when direct-bank enabled) | Logged in |
+| `/marketplace/seller/payment-options/` | Save seller payment mode, allowed gateways and bank details (POST; disabled unless direct-bank flag is on) | Logged in |
 | `/marketplace/sell/post/<id>/` | List own eligible 3D file or article | Owner only |
 | `/marketplace/sell/course/new/` | Create a video course | Logged in |
 | `/marketplace/manage/<uuid>/` | Edit own listing or course lessons | Owner only |
@@ -540,7 +556,7 @@ plan for the future API/auth boundary.
 python manage.py test
 ```
 
-Test count: **319 tests** cover registration, login/logout, password reset and safe `next`
+Test count: **330 tests** cover registration, login/logout, password reset and safe `next`
 redirects; gallery listing, empty states, search, content-kind filters, combined filters, query
 escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
@@ -592,7 +608,11 @@ auth layout and the rate-limited request endpoint (429 + `Retry-After`); setting
 production logs a clear startup warning when SMTP is not configured. Marketing-page tests cover
 `/about/` copy, `/contact/` form rendering and validation, valid submissions with PRG success
 messages, the contact rate limit, footer About/Contact links on home and post detail, the admin
-mark-handled action, and the safe `CONTACT_EMAIL` fallback.
+mark-handled action, and the safe `CONTACT_EMAIL` fallback. Payment-gateway tests (Phase C13)
+cover the mock-only default registry, enabled-gateway missing-key `GatewayNotConfigured`
+logging/status display, placeholder `GatewayNotImplemented`, TOMAN/USD gateway currency matching,
+per-seller allowed-gateway restriction, direct-bank visibility/0% commission flag behavior, seller
+payment-option validation, and admin bank-detail masking plus gateway status.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once
@@ -703,7 +723,46 @@ clear startup warning instead of crashing, and emails are not delivered until SM
 | `DJANGO_MEDIA_STORAGE_OPTIONS` | `{}` | JSON options passed to the media storage backend. |
 | `MARKETPLACE_COMMISSION_RATE` | `0.01` | Decimal fraction kept by the platform (0.01 = 1%). Orders snapshot the rate and fee. |
 | `MARKETPLACE_DEFAULT_CURRENCY` | `USD` | Initial currency for listing forms (`USD` or `TOMAN`). |
-| `MARKETPLACE_PAYMENT_ADAPTER` | `marketplace.payments.MockPaymentAdapter` | Dotted path to a `PaymentAdapter` implementation. |
+| `MARKETPLACE_PAYMENT_ADAPTER` | `marketplace.payments.MockPaymentAdapter` | Legacy dotted path to a `PaymentAdapter` implementation, used only while `PAYMENT_GATEWAYS_ENABLED` is empty. |
+| `PAYMENT_GATEWAYS_ENABLED` | _(empty)_ | Comma-separated real gateway names to enable; empty keeps mock-only checkout. |
+
+### Payment gateways
+
+Payment gateways are **disabled by default**. With `PAYMENT_GATEWAYS_ENABLED` empty, the registry
+returns only `MockPaymentAdapter` so development checkout and the existing tests keep working with
+no network calls. Real gateway adapters live in `marketplace/payments/` as placeholders behind the
+`PaymentAdapter` boundary (no HTTP calls or new dependencies yet).
+
+To enable a gateway, list its name in `PAYMENT_GATEWAYS_ENABLED` **and** fill in every required
+setting below. Enabling a gateway with missing keys logs and raises `GatewayNotConfigured` (an
+`ImproperlyConfigured` subclass) showing only the missing setting names; checkout, seller and admin
+screens display that safe error/status. When keys are present, calling the placeholder still raises
+`GatewayNotImplemented` until the live API integration is written, so no order is falsely marked
+paid. Gateways are matched to the order currency: USD offers `paypal` and `crypto`; TOMAN/IRR offers
+`zarinpal`, `idpay`, `nextpay` and `payping`. Per-seller `enabled_gateways` can further restrict
+offerings (empty means the platform default).
+
+| Variable | Default | Required for | Purpose |
+| --- | --- | --- | --- |
+| `PAYMENT_GATEWAYS_ENABLED` | _(empty)_ | — | Comma-separated gateway names: `zarinpal`, `paypal`, `crypto`, `idpay`, `nextpay`, `payping`. Empty = mock only. |
+| `ZARINPAL_MERCHANT_ID` | _(empty)_ | `zarinpal` | ZarinPal merchant ID. |
+| `ZARINPAL_CALLBACK_URL` | _(empty)_ | `zarinpal` (future) | Callback URL for ZarinPal. |
+| `ZARINPAL_SANDBOX` | `1` | `zarinpal` | Use ZarinPal sandbox. |
+| `PAYPAL_CLIENT_ID` | _(empty)_ | `paypal` | PayPal REST client ID. |
+| `PAYPAL_CLIENT_SECRET` | _(empty)_ | `paypal` | PayPal REST client secret (secret). |
+| `PAYPAL_MODE` | `sandbox` | `paypal` | `sandbox` or `live`. |
+| `CRYPTO_PROVIDER` | _(empty)_ | `crypto` | Crypto provider name (e.g. NowPayments/CoinPayments style). |
+| `CRYPTO_API_KEY` | _(empty)_ | `crypto` | Crypto provider API key (secret). |
+| `CRYPTO_IPN_SECRET` | _(empty)_ | `crypto` | Crypto IPN/signature secret (secret). |
+| `IDPAY_API_KEY` | _(empty)_ | `idpay` | IDPay API key (secret). |
+| `IDPAY_SANDBOX` | `1` | `idpay` | Use IDPay sandbox. |
+| `NEXTPAY_API_KEY` | _(empty)_ | `nextpay` | NextPay API key (secret). |
+| `PAYPING_API_KEY` | _(empty)_ | `payping` | PayPing API key (secret). |
+| `MARKETPLACE_DIRECT_BANK_ENABLED` | `0` | — | Opt-in seller `direct_bank` mode (0% platform commission, bank details shown to buyers and masked in admin). Hidden/disabled unless `true`/`1`. |
+
+**Never commit real gateway keys, merchant IDs, IPN secrets or bank details to Git.** Keep them in
+untracked `.env` files or Render's Environment settings; `.env.example` only lists names with safe
+empty placeholders. If a key is exposed, rotate it immediately.
 
 Upload limits live in `cdsm/settings/base.py`:
 `MAX_PROJECT_FILE_SIZE` (200 MB), `MAX_IMAGE_SIZE` (15 MB per image, max 10 per upload),
@@ -850,9 +909,12 @@ Kept out to stay small and reliable:
 
 ### Where future features plug in
 
-- **Marketplace** → replace `MockPaymentAdapter` with a real gateway implementing `charge(order)`;
-  add refunds/payouts on top of the stored order snapshots. Media already uses Django's storage
-  alias, so `DJANGO_MEDIA_STORAGE_BACKEND` can be pointed at object storage without code changes.
+- **Marketplace** → real gateways plug into the existing placeholder adapters in `marketplace/payments/`
+  (`ZarinPalAdapter`, `PayPalAdapter`, `CryptoAdapter`, `IDPayAdapter`, `NextPayAdapter`,
+  `PayPingAdapter`) behind `PaymentAdapter`; enable a gateway only after implementing its live API
+  calls, verifying keys and testing callbacks. Add refunds/payouts on top of the stored order
+  snapshots. Media already uses Django's storage alias, so `DJANGO_MEDIA_STORAGE_BACKEND` can be
+  pointed at object storage without code changes.
 - **Scaling** → Celery tasks and beat schedule are wired up; replace the memory broker only in
   development, add more tasks as needed, and point the cache/session backend at Redis in
   production (`CACHE_URL`/`REDIS_URL`). Query caching and invalidation live in `cdsm/caching.py`

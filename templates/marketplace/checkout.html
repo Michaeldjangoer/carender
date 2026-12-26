@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Checkout — Carender{% endblock %}
+{% block title %}Checkout - Carender{% endblock %}
 
 {% block content %}
   <div class="back-row">
@@ -14,7 +14,11 @@
     <section class="auth-card wide glass">
       <div class="auth-head">
         <h1>Checkout</h1>
-        <p>Review your order, then complete the mock payment to unlock the content.</p>
+        {% if direct_bank %}
+          <p>Review your order, then pay the seller directly using the bank details below.</p>
+        {% else %}
+          <p>Review your order, then complete payment to unlock the content.</p>
+        {% endif %}
       </div>
 
       <div class="checkout-summary">
@@ -36,17 +40,71 @@
         </div>
       </div>
 
-      <p class="notice notice-mock">
-        This is a mock payment for development. No real money is charged.
-      </p>
+      {% if direct_bank %}
+        <div class="direct-bank-box" aria-label="Direct bank transfer details">
+          <h2>Direct bank transfer</h2>
+          <p class="muted">
+            Carender takes 0% platform commission on direct-bank sales. Pay the seller directly
+            using these details.
+          </p>
+          {% if direct_bank.account_name %}
+            <div class="direct-bank-row">
+              <span>Account holder</span>
+              <strong>{{ direct_bank.account_name }}</strong>
+            </div>
+          {% endif %}
+          {% if direct_bank.card_number %}
+            <div class="direct-bank-row">
+              <span>Card number</span>
+              <strong>{{ direct_bank.card_number }}</strong>
+            </div>
+          {% endif %}
+          {% if direct_bank.iban %}
+            <div class="direct-bank-row">
+              <span>IBAN</span>
+              <strong>{{ direct_bank.iban }}</strong>
+            </div>
+          {% endif %}
+        </div>
+        <p class="notice">
+          Pay the seller directly, then contact them to arrange access to this item.
+        </p>
+      {% else %}
+        {% if gateway_error %}
+          <div class="form-errors" role="alert">{{ gateway_error }}</div>
+        {% endif %}
+
+        {% if available_gateways %}
+          <form method="post" action="{% url 'marketplace:pay' pk=order.pk %}">
+            {% csrf_token %}
+            {% if available_gateways|length > 1 %}
+              <fieldset class="gateway-options">
+                <legend>Payment gateway</legend>
+                {% for gateway in available_gateways %}
+                  <label class="gateway-option">
+                    <input type="radio" name="gateway" value="{{ gateway.name }}" {% if forloop.first %}checked{% endif %}>
+                    <span>{{ gateway.label }}</span>
+                  </label>
+                {% endfor %}
+              </fieldset>
+            {% else %}
+              <input type="hidden" name="gateway" value="{{ available_gateways.0.name }}">
+            {% endif %}
+
+            {% if mock_gateway %}
+              <p class="notice notice-mock">
+                This is a mock payment for development. No real money is charged.
+              </p>
+            {% endif %}
+
+            <button type="submit" class="btn btn-primary btn-block">
+              Pay {{ order.amount_display }}{% if available_gateways|length == 1 %} with {{ available_gateways.0.label }}{% endif %}
+            </button>
+          </form>
+        {% endif %}
+      {% endif %}
 
       <div class="form-actions">
-        <form method="post" action="{% url 'marketplace:pay' pk=order.pk %}">
-          {% csrf_token %}
-          <button type="submit" class="btn btn-primary btn-block">
-            Pay {{ order.amount_display }} with mock gateway
-          </button>
-        </form>
         <form method="post" action="{% url 'marketplace:cancel' pk=order.pk %}">
           {% csrf_token %}
           <button type="submit" class="btn btn-glass btn-block">Cancel order</button>

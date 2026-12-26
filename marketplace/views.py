@@ -1,5 +1,7 @@
+import logging
 from decimal import Decimal
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
@@ -27,8 +29,13 @@ from .access import (
     has_purchased,
     product_for_post,
 )
-from .forms import CourseForm, PostListingForm
+from .forms import CourseForm, PostListingForm, SellerPaymentSettingsForm
 from .models import Order, Product
+from .payments import (
+    GatewayError,
+    get_active_gateways_for_order,
+    registry_summary,
+)
 from .services import (
     InvalidOrderState,
     MarketplaceError,
@@ -36,8 +43,12 @@ from .services import (
     cancel_order,
     create_order,
     get_commission_rate,
+    get_direct_bank_details,
     mark_order_paid,
+    seller_uses_direct_bank,
 )
+
+logger = logging.getLogger(__name__)
 
 PRODUCTS_PER_PAGE = 12
 
@@ -166,6 +177,7 @@ def product_detail(request, pk):
             "purchased": purchased,
             "has_access": has_access,
             "pending_order": pending_order,
+            "direct_bank": get_direct_bank_details(product),
         },
     )
 
@@ -206,7 +218,38 @@ def checkout(request, pk):
         messages.info(request, "This order was cancelled. You can start a new purchase.")
         return redirect("marketplace:product_detail", pk=order.product_id)
 
-    return render(request, "marketplace/checkout.html", {"order": order})
+    direct_bank = get_direct_bank_details(order.product)
+    available_gateways = []
+    gateway_error = ""
+    if direct_bank is None:
+        try:
+            available_gateways = get_active_gateways_for_order(order)
+        except GatewayError as exc:
+            gateway_error = str(exc)
+            logger.error(
+                "Payment gateway configuration error for order %s: %s",
+                order.pk,
+                exc,
+            )
+        else:
+            if not available_gateways:
+                gateway_error = (
+                    f"No payment gateway is available for {order.currency} payments."
+                )
+
+    return render(
+        request,
+        "marketplace/checkout.html",
+        {
+            "order": order,
+            "direct_bank": direct_bank,
+            "available_gateways": available_gateways,
+            "gateway_error": gateway_error,
+            "mock_gateway": any(
+                gateway.name == "mock" for gateway in available_gateways
+            ),
+        },
+    )
 
 
 @login_required
@@ -219,8 +262,24 @@ def pay_order(request, pk):
     if not order.product_id:
         messages.error(request, "This product is no longer available.")
         return redirect("marketplace:list")
+    if seller_uses_direct_bank(order.seller):
+        messages.info(
+            request,
+            "This seller accepts direct bank transfer. Pay them directly using "
+            "the bank details on the listing.",
+        )
+        return redirect("marketplace:product_detail", pk=order.product_id)
+    gateway_name = (request.POST.get("gateway") or "").strip() or None
     try:
-        order = mark_order_paid(order)
+        order = mark_order_paid(order, gateway_name=gateway_name)
+    except GatewayError as exc:
+        logger.error(
+            "Payment gateway configuration error for order %s: %s",
+            order.pk,
+            exc,
+        )
+        messages.error(request, f"Payment unavailable: {exc}")
+        return redirect("marketplace:checkout", pk=order.pk)
     except PaymentFailed as exc:
         messages.error(request, f"Payment failed: {exc}")
         return redirect("marketplace:checkout", pk=order.pk)
@@ -288,16 +347,42 @@ def seller_dashboard(request):
         .order_by("-paid_at", "-created_at")[:8]
     )
 
-    return render(
-        request,
-        "marketplace/seller_dashboard.html",
-        {
-            "products": products,
-            "totals": totals,
-            "recent_sales": recent_sales,
-            "commission_percent": get_commission_rate() * 100,
-        },
+    direct_bank_enabled = bool(
+        getattr(settings, "MARKETPLACE_DIRECT_BANK_ENABLED", False)
     )
+    context = {
+        "products": products,
+        "totals": totals,
+        "recent_sales": recent_sales,
+        "commission_percent": get_commission_rate() * 100,
+        "direct_bank_enabled": direct_bank_enabled,
+        "gateway_summary": registry_summary(),
+    }
+    if direct_bank_enabled:
+        context["payment_form"] = SellerPaymentSettingsForm(
+            instance=request.user.profile
+        )
+    return render(request, "marketplace/seller_dashboard.html", context)
+
+
+@login_required
+@require_POST
+@rate_limit("upload")
+def seller_payment_options(request):
+    """Save seller payment preferences only when direct-bank mode is enabled."""
+    if not getattr(settings, "MARKETPLACE_DIRECT_BANK_ENABLED", False):
+        raise Http404
+    form = SellerPaymentSettingsForm(request.POST, instance=request.user.profile)
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Payment options updated.")
+    else:
+        details = "; ".join(
+            f"{field}: {', '.join(errors)}"
+            for field, errors in form.errors.items()
+        )
+        messages.error(request, f"Payment options were not saved: {details}")
+    return redirect("marketplace:seller_dashboard")
 
 
 @login_required

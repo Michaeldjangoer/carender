@@ -3215,6 +3215,102 @@ textarea.field-input {
   border: 1px solid rgba(125, 211, 252, 0.28);
 }
 
+.direct-bank-box {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.direct-bank-box h2 {
+  font-size: 1rem;
+}
+
+.direct-bank-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 0.88rem;
+}
+
+.direct-bank-row span {
+  color: var(--muted);
+}
+
+.direct-bank-row strong {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.gateway-options {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-md);
+}
+
+.gateway-options legend {
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.gateway-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.gateway-option input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.seller-payment-options {
+  margin: 0 0 28px;
+}
+
+.seller-payment-options .section-head {
+  margin-top: 0;
+}
+
+.seller-payment-options form {
+  margin-top: 14px;
+}
+
+.seller-payment-options #id_enabled_gateways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 8px;
+}
+
+.seller-payment-options #id_enabled_gateways label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.seller-payment-options #id_enabled_gateways input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
 .marketplace-stats {
   margin: 0 0 26px;
 }
@@ -3789,6 +3885,16 @@ html[data-theme="light"] .theme-icon-moon {
 
 [data-theme="light"] .checkout-total {
   background: rgba(106, 90, 249, 0.08);
+}
+
+[data-theme="light"] .direct-bank-box,
+[data-theme="light"] .gateway-options {
+  background: rgba(20, 32, 61, 0.045);
+  border-color: rgba(20, 32, 61, 0.12);
+}
+
+[data-theme="light"] .direct-bank-row {
+  border-color: rgba(20, 32, 61, 0.1);
 }
 
 [data-theme="light"] .btn-like.is-liked,

@@ -8,7 +8,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import Order
-from .payments import get_payment_adapter
+from .payments import get_payment_adapter_for_order
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,38 @@ class InvalidOrderState(MarketplaceError):
 
 class PaymentFailed(MarketplaceError):
     pass
+
+
+def direct_bank_enabled():
+    """Direct-bank seller options are opt-in via environment configuration."""
+    return bool(getattr(settings, "MARKETPLACE_DIRECT_BANK_ENABLED", False))
+
+
+def seller_uses_direct_bank(seller):
+    """True only when the feature flag is on and the seller chose direct bank."""
+    if not direct_bank_enabled() or seller is None:
+        return False
+    profile = getattr(seller, "profile", None)
+    return bool(
+        profile is not None
+        and getattr(profile, "payment_mode", "") == "direct_bank"
+        and profile.has_direct_bank_details
+    )
+
+
+def get_direct_bank_details(product):
+    """Return public transfer details only for an active direct-bank seller."""
+    seller = getattr(product, "seller", None)
+    if not seller_uses_direct_bank(seller):
+        return None
+    profile = getattr(seller, "profile", None)
+    if profile is None or not profile.has_direct_bank_details:
+        return None
+    return {
+        "account_name": (profile.bank_account_name or profile.name).strip(),
+        "card_number": profile.bank_card_number,
+        "iban": profile.bank_iban,
+    }
 
 
 def get_commission_rate():
@@ -110,8 +142,12 @@ def create_order(buyer, product):
     if pending:
         return pending, False
 
-    rate = get_commission_rate()
-    fee = calculate_platform_fee(product.price, rate)
+    if seller_uses_direct_bank(product.seller):
+        rate = Decimal("0.0000")
+        fee = Decimal("0.00")
+    else:
+        rate = get_commission_rate()
+        fee = calculate_platform_fee(product.price, rate)
     order = Order.objects.create(
         buyer=buyer,
         seller=product.seller,
@@ -128,7 +164,7 @@ def create_order(buyer, product):
 
 
 @transaction.atomic
-def mark_order_paid(order, adapter=None):
+def mark_order_paid(order, adapter=None, gateway_name=None):
     """Send a pending order through the payment adapter and record payment."""
     locked = Order.objects.select_for_update().get(pk=order.pk)
     if locked.payment_status == Order.PaymentStatus.PAID:
@@ -136,7 +172,9 @@ def mark_order_paid(order, adapter=None):
     if locked.payment_status != Order.PaymentStatus.PENDING:
         raise InvalidOrderState("Only pending orders can be paid.")
 
-    adapter = adapter or get_payment_adapter()
+    adapter = adapter or get_payment_adapter_for_order(
+        locked, gateway_name=gateway_name
+    )
     result = adapter.charge(locked)
     if not result.success:
         raise PaymentFailed(result.message or "The payment was not approved.")

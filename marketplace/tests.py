@@ -17,12 +17,30 @@ from posts.tests import MediaTestCase
 from projects.models import Project
 
 from .models import Order, Product, ProductVideo
-from .payments import PaymentAdapter, PaymentResult
+from .payments import (
+    GATEWAY_REGISTRY,
+    CryptoAdapter,
+    GatewayNotConfigured,
+    GatewayNotImplemented,
+    IDPayAdapter,
+    MockPaymentAdapter,
+    NextPayAdapter,
+    PayPalAdapter,
+    PayPingAdapter,
+    PaymentAdapter,
+    PaymentResult,
+    ZarinPalAdapter,
+    get_active_adapters,
+    get_active_gateways_for_order,
+    get_payment_adapter,
+    registry_summary,
+)
 from .services import (
     PaymentFailed,
     calculate_platform_fee,
     create_order,
     get_commission_rate,
+    get_direct_bank_details,
     mark_order_paid,
 )
 from .tasks import (
@@ -762,3 +780,327 @@ class MarketplaceTaskTests(MediaTestCase):
         order = mark_order_paid(order)
         self.assertFalse(send_purchase_receipt.apply(args=[order.pk]).get())
         self.assertEqual(len(mail.outbox), 0)
+
+
+class PaymentGatewayTests(MediaTestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.seller = User.objects.create_user(
+            "gateway-seller", password="design-pass-123"
+        )
+        cls.buyer = User.objects.create_user(
+            "gateway-buyer", password="design-pass-123"
+        )
+        cls.usd_post = make_file_post(cls.seller, title="USD asset", name="usd.blend")
+        cls.usd_product = make_product(
+            cls.seller, post=cls.usd_post, price="50.00"
+        )
+        cls.toman_post = make_file_post(
+            cls.seller, title="Toman asset", name="toman.blend"
+        )
+        cls.toman_product = make_product(
+            cls.seller,
+            post=cls.toman_post,
+            price="500000",
+            currency=Product.Currency.TOMAN,
+        )
+
+    def test_registry_defaults_to_mock_only_when_no_gateways_enabled(self):
+        with override_settings(PAYMENT_GATEWAYS_ENABLED=""):
+            adapters = get_active_adapters(currency="USD")
+            self.assertEqual([adapter.name for adapter in adapters], ["mock"])
+            self.assertIsInstance(adapters[0], MockPaymentAdapter)
+            self.assertIsInstance(
+                get_payment_adapter(currency="USD"), MockPaymentAdapter
+            )
+            self.assertIn("mock", registry_summary())
+
+    def test_enabled_gateway_missing_keys_raises_and_is_shown(self):
+        order, _ = create_order(self.buyer, self.usd_product)
+        with override_settings(
+            PAYMENT_GATEWAYS_ENABLED="paypal",
+            PAYPAL_CLIENT_ID="",
+            PAYPAL_CLIENT_SECRET="",
+            DEBUG=False,
+        ):
+            with self.assertLogs(
+                "marketplace.payments.base", level="ERROR"
+            ) as captured:
+                with self.assertRaises(GatewayNotConfigured):
+                    get_active_adapters(currency="USD")
+            self.assertTrue(
+                any("paypal" in entry.lower() for entry in captured.output)
+            )
+            summary = registry_summary()
+            self.assertIn("paypal", summary)
+            self.assertIn("missing settings", summary)
+            self.assertIn("PAYPAL_CLIENT_ID", summary)
+            self.assertNotIn("PAYPAL_CLIENT_SECRET=", summary)
+
+            self.client.force_login(self.buyer)
+            checkout = self.client.get(
+                reverse("marketplace:checkout", args=[order.pk])
+            )
+            self.assertContains(checkout, "not configured")
+            self.assertContains(checkout, "PAYPAL_CLIENT_ID")
+
+    def test_configured_placeholder_gateway_does_not_charge(self):
+        order, _ = create_order(self.buyer, self.usd_product)
+        with override_settings(
+            PAYMENT_GATEWAYS_ENABLED="paypal",
+            PAYPAL_CLIENT_ID="test-client-id",
+            PAYPAL_CLIENT_SECRET="test-client-secret",
+            DEBUG=False,
+        ):
+            adapters = get_active_adapters(currency="USD")
+            self.assertEqual([adapter.name for adapter in adapters], ["paypal"])
+            with self.assertRaises(GatewayNotImplemented):
+                adapters[0].charge(order)
+
+            self.client.force_login(self.buyer)
+            response = self.client.post(
+                reverse("marketplace:pay", args=[order.pk]),
+                {"gateway": "paypal"},
+                follow=True,
+            )
+            self.assertContains(response, "Payment unavailable")
+            self.assertContains(response, "not implemented")
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
+
+    def test_currency_matching_offers_toman_and_usd_gateways(self):
+        toman_order, _ = create_order(self.buyer, self.toman_product)
+        usd_order, _ = create_order(self.buyer, self.usd_product)
+        with override_settings(
+            PAYMENT_GATEWAYS_ENABLED="zarinpal,paypal",
+            ZARINPAL_MERCHANT_ID="test-merchant-id",
+            PAYPAL_CLIENT_ID="test-client-id",
+            PAYPAL_CLIENT_SECRET="test-client-secret",
+            DEBUG=False,
+        ):
+            toman_gateways = [
+                adapter.name for adapter in get_active_gateways_for_order(toman_order)
+            ]
+            usd_gateways = [
+                adapter.name for adapter in get_active_gateways_for_order(usd_order)
+            ]
+            self.assertEqual(toman_gateways, ["zarinpal"])
+            self.assertEqual(usd_gateways, ["paypal"])
+
+            self.client.force_login(self.buyer)
+            toman_checkout = self.client.get(
+                reverse("marketplace:checkout", args=[toman_order.pk])
+            )
+            self.assertContains(toman_checkout, 'value="zarinpal"')
+            self.assertContains(toman_checkout, "ZarinPal")
+            self.assertNotContains(toman_checkout, 'value="paypal"')
+
+            usd_checkout = self.client.get(
+                reverse("marketplace:checkout", args=[usd_order.pk])
+            )
+            self.assertContains(usd_checkout, 'value="paypal"')
+            self.assertContains(usd_checkout, "PayPal")
+            self.assertNotContains(usd_checkout, 'value="zarinpal"')
+
+    def test_all_placeholder_gateways_are_registered_with_expected_currencies(self):
+        expected = {
+            "zarinpal": (ZarinPalAdapter, {"TOMAN", "IRR"}),
+            "paypal": (PayPalAdapter, {"USD"}),
+            "crypto": (CryptoAdapter, {"USD"}),
+            "idpay": (IDPayAdapter, {"TOMAN", "IRR"}),
+            "nextpay": (NextPayAdapter, {"TOMAN", "IRR"}),
+            "payping": (PayPingAdapter, {"TOMAN", "IRR"}),
+        }
+        self.assertEqual(set(GATEWAY_REGISTRY), set(expected))
+        for name, (adapter_class, currencies) in expected.items():
+            with self.subTest(gateway=name):
+                self.assertIs(GATEWAY_REGISTRY[name], adapter_class)
+                self.assertEqual(
+                    set(adapter_class.supported_currencies), currencies
+                )
+
+    @override_settings(
+        PAYMENT_GATEWAYS_ENABLED="zarinpal,paypal",
+        ZARINPAL_MERCHANT_ID="test-merchant-id",
+        PAYPAL_CLIENT_ID="test-client-id",
+        PAYPAL_CLIENT_SECRET="test-client-secret",
+        DEBUG=False,
+    )
+    def test_seller_enabled_gateways_restricts_offered_gateways(self):
+        seller = User.objects.create_user(
+            "restricted-seller", password="design-pass-123"
+        )
+        profile = seller.profile
+        profile.enabled_gateways = ["paypal"]
+        profile.save()
+        post = make_file_post(seller, title="Restricted asset", name="restricted.blend")
+        product = make_product(seller, post=post, price="25.00")
+        order, _ = create_order(self.buyer, product)
+        names = [adapter.name for adapter in get_active_gateways_for_order(order)]
+        self.assertEqual(names, ["paypal"])
+
+
+class DirectBankPaymentTests(MediaTestCase):
+    def _seller_with_direct_bank(self, username):
+        seller = User.objects.create_user(username, password="design-pass-123")
+        profile = seller.profile
+        profile.payment_mode = "direct_bank"
+        profile.bank_account_name = "Maya Designs"
+        profile.bank_card_number = "6037123456789012"
+        profile.bank_iban = "IR820540102680020817909002"
+        profile.save()
+        post = make_file_post(
+            seller, title="Bank listing", name=f"{username}.blend"
+        )
+        product = make_product(seller, post=post, price="100.00")
+        return seller, product
+
+    @override_settings(MARKETPLACE_DIRECT_BANK_ENABLED=False)
+    def test_direct_bank_hidden_when_flag_disabled(self):
+        seller, product = self._seller_with_direct_bank("bank-off")
+        buyer = User.objects.create_user("bank-off-buyer", password="design-pass-123")
+        self.client.force_login(seller)
+        dashboard = self.client.get(reverse("marketplace:seller_dashboard"))
+        self.assertNotContains(dashboard, "Payment options")
+
+        self.client.logout()
+        detail = self.client.get(
+            reverse("marketplace:product_detail", args=[product.pk])
+        )
+        self.assertNotContains(detail, "Direct bank")
+        self.assertNotContains(detail, "6037123456789012")
+        self.assertNotContains(detail, "IR820540102680020817909002")
+
+        order, _ = create_order(buyer, product)
+        self.assertEqual(order.platform_fee, Decimal("1.00"))
+        self.assertEqual(order.commission_rate, Decimal("0.0100"))
+        self.assertIsNone(get_direct_bank_details(product))
+
+        self.client.force_login(seller)
+        response = self.client.post(
+            reverse("marketplace:seller_payment_options"),
+            {"payment_mode": "platform"},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    @override_settings(MARKETPLACE_DIRECT_BANK_ENABLED=True)
+    def test_direct_bank_visible_and_zero_commission_when_flag_enabled(self):
+        seller, product = self._seller_with_direct_bank("bank-on")
+        buyer = User.objects.create_user("bank-on-buyer", password="design-pass-123")
+
+        self.client.force_login(seller)
+        dashboard = self.client.get(reverse("marketplace:seller_dashboard"))
+        self.assertContains(dashboard, "Payment options")
+        self.assertContains(dashboard, "0%")
+        self.assertContains(dashboard, "Platform payment gateways")
+
+        self.client.logout()
+        detail = self.client.get(
+            reverse("marketplace:product_detail", args=[product.pk])
+        )
+        self.assertContains(detail, "Pay by direct bank transfer")
+        self.assertContains(detail, "Maya Designs")
+        self.assertContains(detail, "6037123456789012")
+        self.assertContains(detail, "IR820540102680020817909002")
+        self.assertContains(detail, "0% platform commission")
+
+        order, _ = create_order(buyer, product)
+        self.assertEqual(order.platform_fee, Decimal("0.00"))
+        self.assertEqual(order.commission_rate, Decimal("0.0000"))
+
+        self.client.force_login(buyer)
+        checkout = self.client.get(
+            reverse("marketplace:checkout", args=[order.pk])
+        )
+        self.assertContains(checkout, "Direct bank transfer")
+        self.assertContains(checkout, "6037123456789012")
+        self.assertContains(checkout, "0% platform commission")
+
+        response = self.client.post(
+            reverse("marketplace:pay", args=[order.pk]), follow=True
+        )
+        self.assertContains(response, "Pay them directly")
+        order.refresh_from_db()
+        self.assertEqual(order.payment_status, Order.PaymentStatus.PENDING)
+
+    @override_settings(MARKETPLACE_DIRECT_BANK_ENABLED=True)
+    def test_seller_can_save_direct_bank_payment_options(self):
+        seller = User.objects.create_user(
+            "bank-form-seller", password="design-pass-123"
+        )
+        self.client.force_login(seller)
+        response = self.client.post(
+            reverse("marketplace:seller_payment_options"),
+            {
+                "payment_mode": "direct_bank",
+                "enabled_gateways": ["zarinpal"],
+                "bank_account_name": "Bank Form Seller",
+                "bank_card_number": "6037 1234 5678 9012",
+                "bank_iban": "",
+            },
+            follow=True,
+        )
+        self.assertContains(response, "Payment options updated.")
+        profile = seller.profile
+        profile.refresh_from_db()
+        self.assertEqual(profile.payment_mode, "direct_bank")
+        self.assertEqual(profile.bank_card_number, "6037123456789012")
+        self.assertEqual(profile.enabled_gateways, ["zarinpal"])
+
+    @override_settings(MARKETPLACE_DIRECT_BANK_ENABLED=True)
+    def test_direct_bank_form_requires_bank_details(self):
+        seller = User.objects.create_user(
+            "bank-missing-seller", password="design-pass-123"
+        )
+        self.client.force_login(seller)
+        response = self.client.post(
+            reverse("marketplace:seller_payment_options"),
+            {
+                "payment_mode": "direct_bank",
+                "enabled_gateways": [],
+                "bank_account_name": "No Details",
+                "bank_card_number": "",
+                "bank_iban": "",
+            },
+            follow=True,
+        )
+        self.assertContains(
+            response, "Add a bank card number or IBAN for direct bank transfers."
+        )
+        seller.profile.refresh_from_db()
+        self.assertEqual(seller.profile.payment_mode, "platform")
+
+    @override_settings(
+        PAYMENT_GATEWAYS_ENABLED="paypal",
+        PAYPAL_CLIENT_ID="",
+        PAYPAL_CLIENT_SECRET="",
+    )
+    def test_admin_masks_bank_details_and_shows_gateway_status(self):
+        admin_user = User.objects.create_superuser(
+            "gateway-admin", "admin@example.com", "admin-pass-123"
+        )
+        seller, _product = self._seller_with_direct_bank("masked-seller")
+        profile = seller.profile
+
+        self.client.force_login(admin_user)
+        changelist = self.client.get(reverse("admin:accounts_profile_changelist"))
+        self.assertContains(changelist, "**** **** **** 9012")
+        self.assertContains(changelist, "IR****9002")
+        self.assertNotContains(changelist, "6037123456789012")
+        self.assertNotContains(changelist, "IR820540102680020817909002")
+
+        change = self.client.get(
+            reverse("admin:accounts_profile_change", args=[profile.pk])
+        )
+        self.assertContains(change, "**** **** **** 9012")
+        self.assertContains(change, "IR****9002")
+        self.assertNotContains(change, "6037123456789012")
+        self.assertNotContains(change, "IR820540102680020817909002")
+
+        products = self.client.get(
+            reverse("admin:marketplace_product_changelist")
+        )
+        self.assertContains(
+            products,
+            "paypal (missing settings: PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET)",
+        )

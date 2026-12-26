@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from .models import Order, Product, ProductVideo
+from .payments import registry_summary
 
 
 class ProductVideoInline(admin.TabularInline):
@@ -17,6 +18,7 @@ class ProductAdmin(admin.ModelAdmin):
         "price",
         "currency",
         "is_active",
+        "enabled_gateways_display",
         "created_at",
     )
     list_filter = ("kind", "currency", "is_active", "created_at")
@@ -27,6 +29,10 @@ class ProductAdmin(admin.ModelAdmin):
     @admin.display(description="Title")
     def display_title(self, obj):
         return obj.display_title
+
+    @admin.display(description="Enabled payment gateways")
+    def enabled_gateways_display(self, obj=None):
+        return registry_summary()
 
 
 @admin.register(Order)
@@ -60,6 +66,11 @@ class OrderAdmin(admin.ModelAdmin):
         "platform_fee",
         "commission_rate",
         "seller_username",
+        "enabled_gateways_display",
         "created_at",
         "updated_at",
     )
+
+    @admin.display(description="Enabled payment gateways")
+    def enabled_gateways_display(self, obj=None):
+        return registry_summary()

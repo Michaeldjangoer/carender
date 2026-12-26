@@ -36,6 +36,35 @@
     </div>
   </div>
 
+  {% if direct_bank_enabled and payment_form %}
+    <section class="panel glass seller-payment-options" aria-label="Payment options">
+      <div class="section-head">
+        <h2>Payment options</h2>
+      </div>
+      <p class="muted">
+        Platform checkout uses the enabled gateways and the platform commission. Direct bank
+        transfer shows your bank details to buyers, and the platform commission is 0%.
+      </p>
+      <p class="muted" aria-label="Platform payment gateways">
+        Platform payment gateways: <strong>{{ gateway_summary }}</strong>
+      </p>
+      <form method="post" action="{% url 'marketplace:seller_payment_options' %}" novalidate>
+        {% csrf_token %}
+        {% if payment_form.non_field_errors %}
+          <div class="form-errors">{{ payment_form.non_field_errors }}</div>
+        {% endif %}
+        {% include "partials/field.html" with field=payment_form.payment_mode %}
+        {% include "partials/field.html" with field=payment_form.enabled_gateways %}
+        {% include "partials/field.html" with field=payment_form.bank_account_name %}
+        {% include "partials/field.html" with field=payment_form.bank_card_number %}
+        {% include "partials/field.html" with field=payment_form.bank_iban %}
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Save payment options</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
   <div class="section-head">
     <h2>Your listings</h2>
     <span class="count-pill">{{ products|length }} listing{{ products|length|pluralize }}</span>

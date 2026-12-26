@@ -20,6 +20,11 @@ urlpatterns = [
         name="cancel",
     ),
     path("marketplace/seller/", views.seller_dashboard, name="seller_dashboard"),
+    path(
+        "marketplace/seller/payment-options/",
+        views.seller_payment_options,
+        name="seller_payment_options",
+    ),
     path("marketplace/sell/post/<int:pk>/", views.sell_post, name="sell_post"),
     path(
         "marketplace/sell/course/new/",
