@@ -124,6 +124,7 @@ database), and rotate any secret that is accidentally exposed.
    | `PYTHON_VERSION` | `3.13.7` |
    | `RATE_LIMIT_TRUST_X_FORWARDED_FOR` | `true` |
    | `RATE_LIMIT_CONTACT` | Optional: contact form limit, default `5/3600` |
+   | `RATE_LIMIT_PASSWORD_RESET` | Optional: password reset request limit, default `5/3600` |
    | `CONTACT_EMAIL` | Optional: public email shown on `/contact/` (empty uses a safe placeholder) |
    | `DJANGO_SERVE_MEDIA` | `true` (unless object storage/CDN serves media) |
    | `DJANGO_MEDIA_ROOT` | Optional: `/var/data/media` when a persistent disk is attached |
@@ -149,16 +150,20 @@ These are not required for the site to start, but production background tasks ne
 3. **Scheduler:** a second background worker or Render Cron Job running
    `celery -A cdsm beat -l info` (with the same Redis/env) for scheduled cleanup. Without
    a worker, Celery tasks stay queued until a worker starts.
-4. **Receipt emails:** set `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_HOST_USER`,
-   `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS=1` (or `DJANGO_EMAIL_USE_SSL=1`)
-   and `DJANGO_DEFAULT_FROM_EMAIL`.
+4. **Password reset and receipt emails:** set `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`,
+   `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS=1`
+   (or `DJANGO_EMAIL_USE_SSL=1`) and `DJANGO_DEFAULT_FROM_EMAIL`. Without SMTP, production still
+   starts but logs a clear startup warning and password reset/receipt emails are not delivered.
+   Development prints password reset emails to the console instead of sending them.
 
 ## Verify the deploy as a real user
 
 1. Open `https://<your-host>.onrender.com/` — the gallery loads over HTTPS; `http://`
    redirects to `https://`. Response headers include `Strict-Transport-Security`,
    `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`.
-2. **Register** a new account, **log out**, and **log in** with those credentials.
+2. **Register** a new account, **log out**, and **log in** with those credentials. Check that
+   **Forgot your password?** on `/login/` opens `/password-reset/`; with SMTP configured, submit
+   your account email and use the emailed link to set a new password.
 3. **Create a 3D render post with 1–2 images.** The post detail page and gallery card
    show the uploaded images, and clicking an image opens it.
 4. **Create a 3D file post** with a small `.blend`/`.zip` upload, then click **Download**
@@ -192,4 +197,4 @@ These are not required for the site to start, but production background tasks ne
 | "This upload is too large..." / HTTP 413 on upload | Request exceeded the server upload limits (`DATA_UPLOAD_MAX_MEMORY_SIZE` / field limits) or a file exceeded `MAX_PROJECT_FILE_SIZE`/`MAX_IMAGE_SIZE`. Split images and project file or use smaller files; chunked upload is future phase C4.5/C5. |
 | Like button returns 405/`net::ERR` or posts to the wrong URL | Hard-refresh the post page so the current `app.js` loads; the form posts to its server-rendered `data-like-url` with `X-CSRFToken`. |
 | Project-file download returns 403 | Expected when the file is sold through a marketplace listing and the requester is not the seller or a buyer. |
-| Purchase receipts never arrive | Configure `DJANGO_EMAIL_*` and run a Celery worker with Redis. |
+| Purchase receipts or password reset emails never arrive | Configure `DJANGO_EMAIL_*` (including `DJANGO_EMAIL_HOST`) and run a Celery worker with Redis for receipts. Production logs a startup warning when SMTP is not configured; development prints password reset emails to the console. |

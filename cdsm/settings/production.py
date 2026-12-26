@@ -6,6 +6,7 @@ Security is fail-closed here:
 - HTTPS redirect, secure cookies and HSTS headers are enabled.
 """
 
+import logging
 import os
 from urllib.parse import urlparse
 
@@ -109,6 +110,19 @@ EMAIL_BACKEND = os.environ.get(
     "DJANGO_EMAIL_BACKEND",
     "django.core.mail.backends.smtp.EmailBackend",
 )
+
+# Password reset and receipt emails need working SMTP. Warn clearly at startup
+# instead of crashing when production is still using the localhost default.
+_logger = logging.getLogger(__name__)
+if "smtp" in EMAIL_BACKEND.lower():
+    _smtp_host = (EMAIL_HOST or "").strip().lower()
+    if not _smtp_host or _smtp_host in {"localhost", "127.0.0.1", "::1"}:
+        _logger.warning(
+            "SMTP email is not configured in production (DJANGO_EMAIL_HOST is "
+            "unset or points to localhost). Password reset and purchase receipt "
+            "emails will not be delivered until DJANGO_EMAIL_* SMTP settings "
+            "are provided."
+        )
 
 # Fixed-window rate limits are enabled in production unless explicitly disabled.
 RATE_LIMIT_ENABLED = env_bool("RATE_LIMIT_ENABLED", True)

@@ -1,12 +1,19 @@
+import re
 import shutil
 import tempfile
 from io import BytesIO
+from urllib.parse import urlsplit
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.core import mail
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 from PIL import Image
 
 from posts.models import Post
@@ -135,10 +142,171 @@ class LoginLogoutTests(TestCase):
         self.assertRedirects(post_response, reverse("gallery"))
         self.assertNotIn("_auth_user_id", self.client.session)
 
+    def test_login_page_forgot_password_link(self):
+        response = self.client.get(reverse("login"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Forgot your password?")
+        self.assertContains(response, reverse("password_reset"))
+        self.assertContains(response, 'class="auth-card glass"')
+
     def test_logged_in_user_is_redirected_away_from_login_page(self):
         self.client.force_login(self.user)
         response = self.client.get(reverse("login"))
         self.assertEqual(response.status_code, 302)
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class PasswordResetTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            "maya", email="maya@example.com", password="design-pass-123"
+        )
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        mail.outbox = []
+
+    def request_reset(self, email="maya@example.com"):
+        return self.client.post(reverse("password_reset"), {"email": email})
+
+    def reset_path_from_email(self, message):
+        match = re.search(r"https?://[^\s]+/reset/[^\s]+", message.body)
+        self.assertIsNotNone(match, message.body)
+        return urlsplit(match.group(0)).path
+
+    def test_reset_request_sends_email_with_token_and_redirects(self):
+        response = self.request_reset()
+        self.assertRedirects(response, reverse("password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["maya@example.com"])
+        self.assertIn("Reset your Carender password", message.subject)
+        self.assertIn("maya", message.body)
+        path = self.reset_path_from_email(message)
+        self.assertTrue(path.startswith("/reset/"))
+
+        done = self.client.get(reverse("password_reset_done"))
+        self.assertEqual(done.status_code, 200)
+        self.assertContains(done, "Check your email")
+        self.assertContains(done, "If an account exists for the email address")
+
+    def test_reset_confirm_sets_new_password(self):
+        self.request_reset()
+        path = self.reset_path_from_email(mail.outbox[0])
+
+        initial = self.client.get(path)
+        self.assertEqual(initial.status_code, 302)
+        set_password_path = initial["Location"]
+        self.assertTrue(set_password_path.endswith("/set-password/"))
+
+        form_page = self.client.get(set_password_path)
+        self.assertEqual(form_page.status_code, 200)
+        self.assertContains(form_page, "Choose a new password")
+        self.assertContains(form_page, 'name="new_password1"')
+        self.assertContains(form_page, 'name="new_password2"')
+        self.assertContains(form_page, 'class="field-input"')
+
+        new_password = "Cobalt-Fender-9482"
+        response = self.client.post(
+            set_password_path,
+            {"new_password1": new_password, "new_password2": new_password},
+        )
+        self.assertRedirects(response, reverse("password_reset_complete"))
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(new_password))
+        self.assertFalse(self.user.check_password("design-pass-123"))
+
+        complete = self.client.get(reverse("password_reset_complete"))
+        self.assertContains(complete, "Password updated")
+        login = self.client.post(
+            reverse("login"),
+            {"username": "maya", "password": new_password},
+        )
+        self.assertRedirects(login, reverse("gallery"))
+
+    def test_invalid_reset_token_shows_error_and_keeps_password(self):
+        uidb64 = urlsafe_base64_encode(force_bytes(self.user.pk))
+        invalid = self.client.get(
+            reverse(
+                "password_reset_confirm",
+                kwargs={"uidb64": uidb64, "token": "invalid-token"},
+            )
+        )
+        self.assertEqual(invalid.status_code, 200)
+        self.assertFalse(invalid.context["validlink"])
+        self.assertIsNone(invalid.context["form"])
+        self.assertContains(invalid, "invalid or has expired")
+
+        malformed = self.client.get(
+            reverse(
+                "password_reset_confirm",
+                kwargs={"uidb64": "not-a-uid", "token": "bad-token"},
+            )
+        )
+        self.assertEqual(malformed.status_code, 200)
+        self.assertContains(malformed, "invalid or has expired")
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("design-pass-123"))
+
+    def test_done_message_does_not_reveal_account_existence(self):
+        existing = self.request_reset("maya@example.com")
+        self.assertRedirects(existing, reverse("password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+
+        mail.outbox = []
+        unknown = self.request_reset("nobody@example.com")
+        self.assertRedirects(unknown, reverse("password_reset_done"))
+        self.assertEqual(len(mail.outbox), 0)
+
+        done = self.client.get(reverse("password_reset_done"))
+        self.assertContains(done, "If an account exists for the email address")
+        self.assertNotContains(done, "No account")
+        self.assertNotContains(done, "not found")
+
+    def test_reset_request_invalid_email_shows_error(self):
+        response = self.request_reset("not-an-email")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Enter a valid email address.")
+        self.assertEqual(len(mail.outbox), 0)
+
+    @override_settings(
+        RATE_LIMITS={"password_reset": "1/3600"},
+        RATE_LIMIT_ENABLED=True,
+    )
+    def test_reset_request_is_rate_limited(self):
+        with patch("cdsm.ratelimit.time.time", return_value=1_700_000_000.0):
+            first = self.request_reset()
+            self.assertRedirects(first, reverse("password_reset_done"))
+            self.assertEqual(len(mail.outbox), 1)
+
+            blocked = self.request_reset()
+            self.assertEqual(blocked.status_code, 429)
+            self.assertIn("Retry-After", blocked)
+            self.assertContains(blocked, "Too many requests", status_code=429)
+            self.assertEqual(len(mail.outbox), 1)
+
+            # The GET form still works for non-POST requests.
+            self.assertEqual(
+                self.client.get(reverse("password_reset")).status_code, 200
+            )
+
+    def test_reset_pages_share_the_auth_layout(self):
+        form_page = self.client.get(reverse("password_reset"))
+        self.assertEqual(form_page.status_code, 200)
+        self.assertContains(form_page, 'class="auth-wrap"')
+        self.assertContains(form_page, 'class="auth-card glass"')
+        self.assertContains(form_page, 'name="email"')
+        self.assertContains(form_page, 'class="field-input"')
+
+        for url_name in ("password_reset_done", "password_reset_complete"):
+            with self.subTest(url_name=url_name):
+                page = self.client.get(reverse(url_name))
+                self.assertEqual(page.status_code, 200)
+                self.assertContains(page, 'class="auth-wrap"')
+                self.assertContains(page, 'class="auth-card glass"')
 
 
 class FollowTests(TestCase):
@@ -560,6 +728,31 @@ class ProfileEditTests(TestCase):
             projects_tab, 'href="https://www.artstation.com/mayadesigns"'
         )
 
+    def test_social_links_are_accessible_buttons_on_header_and_resume(self):
+        self.client.force_login(self.maya)
+        response = self.client.post(
+            self.edit_url(),
+            {
+                "display_name": "Maya Designs",
+                "website": "https://maya.example/portfolio",
+                "instagram_url": "https://instagram.com/mayadesigns",
+                "artstation_url": "https://www.artstation.com/mayadesigns",
+                "behance_url": "https://www.behance.net/mayadesigns",
+                "linkedin_url": "https://www.linkedin.com/in/mayadesigns",
+            },
+        )
+        self.assertRedirects(response, reverse("profile", args=["maya"]))
+
+        for url_name in ("profile", "profile_resume"):
+            with self.subTest(url_name=url_name):
+                page = self.client.get(reverse(url_name, args=["maya"]))
+                self.assertEqual(page.status_code, 200)
+                self.assertContains(page, 'class="profile-link"', count=5)
+                self.assertContains(page, 'aria-label="Website (opens in a new tab)"')
+                self.assertContains(page, 'aria-label="Instagram (opens in a new tab)"')
+                self.assertContains(page, 'rel="noopener noreferrer"')
+                self.assertContains(page, 'target="_blank"')
+
     def test_social_links_require_http_or_https(self):
         self.client.force_login(self.maya)
         fields = (
@@ -675,6 +868,92 @@ class ProfileEditTests(TestCase):
         self.assertRedirects(response, reverse("profile", args=["maya"]))
         self.maya.profile.refresh_from_db()
         self.assertFalse(self.maya.profile.resume_file)
+
+
+class ProfileCompletenessTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.incomplete = User.objects.create_user(
+            "newbie", password="design-pass-123"
+        )
+        profile = cls.incomplete.profile
+        profile.display_name = "Newbie"
+        profile.save()
+
+        cls.complete = User.objects.create_user(
+            "complete", password="design-pass-123"
+        )
+        profile = cls.complete.profile
+        profile.display_name = "Complete Designer"
+        profile.headline = "Concept car designer"
+        profile.bio = "I design electric sports cars."
+        profile.website = "https://complete.example/portfolio"
+        profile.resume = "## Experience\n\n- Studio work"
+        profile.avatar = "avatars/2026/01/complete.png"
+        profile.save()
+
+    def test_incomplete_profile_shows_hint_on_profile_and_edit(self):
+        self.client.force_login(self.incomplete)
+        profile = self.client.get(reverse("profile", args=["newbie"]))
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(profile.context["completeness"]["percentage"], 17)
+        self.assertEqual(profile.context["completeness"]["completed"], 1)
+        self.assertContains(profile, "Profile completeness")
+        self.assertContains(profile, "17%")
+        self.assertContains(profile, "At least one social link")
+        self.assertContains(profile, "role=\"progressbar\"")
+
+        edit = self.client.get(reverse("profile_edit", args=["newbie"]))
+        self.assertEqual(edit.status_code, 200)
+        self.assertEqual(edit.context["completeness"]["percentage"], 17)
+        self.assertContains(edit, "Profile completeness")
+        self.assertContains(edit, "17%")
+
+        self.client.logout()
+        public = self.client.get(reverse("profile", args=["newbie"]))
+        self.assertContains(public, "Profile completeness")
+
+    def test_complete_profile_hides_hint_on_profile_and_edit(self):
+        self.client.force_login(self.complete)
+        profile = self.client.get(reverse("profile", args=["complete"]))
+        self.assertEqual(profile.status_code, 200)
+        self.assertEqual(profile.context["completeness"]["percentage"], 100)
+        self.assertTrue(profile.context["completeness"]["complete"])
+        self.assertNotContains(profile, "Profile completeness")
+
+        edit = self.client.get(reverse("profile_edit", args=["complete"]))
+        self.assertEqual(edit.status_code, 200)
+        self.assertEqual(edit.context["completeness"]["percentage"], 100)
+        self.assertTrue(edit.context["completeness"]["complete"])
+        self.assertNotContains(edit, "Profile completeness")
+
+    def test_pdf_resume_counts_towards_completeness(self):
+        user = User.objects.create_user("pdfuser", password="design-pass-123")
+        profile = user.profile
+        profile.resume_file = "resumes/2026/01/cv.pdf"
+        profile.save()
+        resume_item = next(
+            item for item in profile.completeness["items"] if item["key"] == "resume"
+        )
+        self.assertTrue(resume_item["done"])
+        self.assertEqual(profile.completeness["percentage"], 17)
+
+    def test_unsafe_social_urls_are_never_rendered_as_buttons(self):
+        user = User.objects.create_user("unsafe", password="design-pass-123")
+        profile = user.profile
+        profile.display_name = "Unsafe"
+        profile.website = "javascript:alert(1)"
+        profile.instagram_url = "ftp://example.com/profile"
+        profile.save()
+
+        self.assertFalse(profile.has_social_links)
+        self.assertEqual(profile.social_links, [])
+        self.assertEqual(profile.completeness["percentage"], 17)
+
+        self.client.force_login(user)
+        page = self.client.get(reverse("profile", args=["unsafe"]))
+        self.assertNotContains(page, "javascript:alert")
+        self.assertNotContains(page, "profile-link")
 
 
 class ProfileTabsTests(TestCase):

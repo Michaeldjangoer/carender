@@ -5,6 +5,8 @@
 {% block content %}
   {% include "accounts/_profile_header.html" %}
 
+  {% include "accounts/_profile_completeness.html" with completeness=completeness %}
+
   {% if featured_projects %}
     <div class="section-head">
       <h2>Projects by {{ profile_user.profile.name }}</h2>

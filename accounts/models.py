@@ -1,12 +1,29 @@
 import os
 import uuid
 from datetime import date
+from urllib.parse import urlsplit
 
 from django.contrib.auth.models import User
 from django.core.validators import FileExtensionValidator
 from django.db import models
 
 from cdsm.validators import HTTP_URL_VALIDATOR
+
+SOCIAL_LINK_FIELDS = (
+    ("website", "Website"),
+    ("instagram_url", "Instagram"),
+    ("artstation_url", "ArtStation"),
+    ("behance_url", "Behance"),
+    ("linkedin_url", "LinkedIn"),
+)
+
+
+def _is_http_url(value):
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in {"http", "https"} and bool(parsed.netloc)
 
 
 def avatar_upload_path(instance, filename):
@@ -91,6 +108,68 @@ class Profile(models.Model):
     @property
     def initial(self):
         return self.name[:1].upper()
+
+    @property
+    def social_links(self):
+        """Valid http(s) portfolio/social links for safe template buttons."""
+        links = []
+        for field_name, label in SOCIAL_LINK_FIELDS:
+            value = (getattr(self, field_name) or "").strip()
+            if value and _is_http_url(value):
+                links.append(
+                    {
+                        "key": field_name,
+                        "label": label,
+                        "url": value,
+                    }
+                )
+        return links
+
+    @property
+    def has_social_links(self):
+        return bool(self.social_links)
+
+    @property
+    def completeness(self):
+        """Small, cache-free checklist used by the profile and edit pages."""
+        items = [
+            {"key": "avatar", "label": "Avatar", "done": bool(self.avatar)},
+            {
+                "key": "display_name",
+                "label": "Display name",
+                "done": bool((self.display_name or "").strip()),
+            },
+            {
+                "key": "headline",
+                "label": "Headline",
+                "done": bool((self.headline or "").strip()),
+            },
+            {
+                "key": "bio",
+                "label": "Bio",
+                "done": bool((self.bio or "").strip()),
+            },
+            {
+                "key": "social_link",
+                "label": "At least one social link",
+                "done": self.has_social_links,
+            },
+            {
+                "key": "resume",
+                "label": "Resume",
+                "done": bool((self.resume or "").strip() or self.resume_file),
+            },
+        ]
+        completed = sum(1 for item in items if item["done"])
+        total = len(items)
+        return {
+            "items": items,
+            "completed": completed,
+            "total": total,
+            "percentage": round(completed * 100 / total),
+            "complete": completed == total,
+            "missing": [item["label"] for item in items if not item["done"]],
+        }
 
 
 class Follow(models.Model):

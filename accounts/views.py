@@ -2,12 +2,20 @@ from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.contrib.auth.views import LoginView, LogoutView
+from django.contrib.auth.views import (
+    LoginView,
+    LogoutView,
+    PasswordResetCompleteView,
+    PasswordResetConfirmView,
+    PasswordResetDoneView,
+    PasswordResetView,
+)
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Count, Prefetch
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse_lazy
 from django.views.decorators.http import require_POST
 
 from cdsm.ratelimit import (
@@ -19,7 +27,13 @@ from posts.access import visible_posts, visible_projects
 from posts.models import Post
 from projects.models import Project
 
-from .forms import ProfileForm, RegisterForm, StyledLoginForm
+from .forms import (
+    ProfileForm,
+    RegisterForm,
+    StyledLoginForm,
+    StyledPasswordResetForm,
+    StyledSetPasswordForm,
+)
 from .models import Follow
 
 POSTS_PER_PAGE = 12
@@ -66,6 +80,39 @@ class CDSMLoginView(LoginView):
 
 class CDSMLogoutView(LogoutView):
     next_page = "gallery"
+
+
+# ---------------------------------------------------------------------------
+# Password reset (built-in Django views with Carender templates)
+# ---------------------------------------------------------------------------
+
+
+class CDSMPasswordResetView(PasswordResetView):
+    template_name = "registration/password_reset_form.html"
+    email_template_name = "registration/password_reset_email.html"
+    subject_template_name = "registration/password_reset_subject.txt"
+    form_class = StyledPasswordResetForm
+    success_url = reverse_lazy("password_reset_done")
+
+    def post(self, request, *args, **kwargs):
+        allowed, retry_after = check_rate_limit(request, "password_reset")
+        if not allowed:
+            return rate_limit_response(request, retry_after)
+        return super().post(request, *args, **kwargs)
+
+
+class CDSMPasswordResetDoneView(PasswordResetDoneView):
+    template_name = "registration/password_reset_done.html"
+
+
+class CDSMPasswordResetConfirmView(PasswordResetConfirmView):
+    template_name = "registration/password_reset_confirm.html"
+    form_class = StyledSetPasswordForm
+    success_url = reverse_lazy("password_reset_complete")
+
+
+class CDSMPasswordResetCompleteView(PasswordResetCompleteView):
+    template_name = "registration/password_reset_complete.html"
 
 
 # ---------------------------------------------------------------------------
@@ -121,6 +168,7 @@ def _profile_context(request, profile_user, section):
             else 0
         ),
         "has_resume": bool(profile.resume.strip() or profile.resume_file),
+        "completeness": profile.completeness,
     }
 
 
@@ -268,7 +316,11 @@ def profile_edit(request, username):
     return render(
         request,
         "accounts/profile_edit.html",
-        {"form": form, "profile_user": request.user},
+        {
+            "form": form,
+            "profile_user": request.user,
+            "completeness": profile.completeness,
+        },
     )
 
 

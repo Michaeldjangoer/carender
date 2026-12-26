@@ -237,6 +237,33 @@ class SettingsSplitTests(SimpleTestCase):
         self.assertEqual(enabled.returncode, 0, enabled.stderr)
         self.assertEqual(enabled.stdout.strip().splitlines()[-1], "True")
 
+    def test_production_warns_when_smtp_is_not_configured(self):
+        script = (
+            "import django; from django.conf import settings; "
+            "print(settings.EMAIL_BACKEND)"
+        )
+        result = run_django_script(script, PRODUCTION_ENV)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("smtp.EmailBackend", result.stdout)
+        self.assertIn(
+            "SMTP email is not configured in production", result.stderr
+        )
+
+    def test_production_configured_smtp_host_does_not_warn(self):
+        script = (
+            "import django; from django.conf import settings; "
+            "print(settings.EMAIL_HOST)"
+        )
+        result = run_django_script(
+            script,
+            {**PRODUCTION_ENV, "DJANGO_EMAIL_HOST": "smtp.example.com"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.strip().splitlines()[-1], "smtp.example.com"
+        )
+        self.assertNotIn("SMTP email is not configured", result.stderr)
+
     def test_production_requires_secret_allowed_hosts_and_database(self):
         script = "import django; from django.conf import settings; print(settings.DEBUG)"
         cases = [

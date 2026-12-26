@@ -254,6 +254,9 @@ RATE_LIMITS = {
     "purchase": os.environ.get("RATE_LIMIT_PURCHASE", "30/60"),
     "upload": os.environ.get("RATE_LIMIT_UPLOAD", "30/60"),
     "contact": os.environ.get("RATE_LIMIT_CONTACT", "5/3600"),
+    "password_reset": os.environ.get(
+        "RATE_LIMIT_PASSWORD_RESET", "5/3600"
+    ),
 }
 
 # ---------------------------------------------------------------------------

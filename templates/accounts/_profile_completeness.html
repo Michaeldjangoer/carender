@@ -1,0 +1,26 @@
+{% if completeness and not completeness.complete %}
+  <aside class="profile-completeness glass" aria-label="Profile completeness">
+    <div class="completeness-head">
+      <span class="completeness-title">Profile completeness</span>
+      <span class="completeness-pct">{{ completeness.percentage }}%</span>
+    </div>
+    <div class="completeness-bar"
+         role="progressbar"
+         aria-label="Profile completeness"
+         aria-valuemin="0"
+         aria-valuemax="100"
+         aria-valuenow="{{ completeness.percentage }}"
+         aria-valuetext="{{ completeness.completed }} of {{ completeness.total }} items complete">
+      <span style="width: {{ completeness.percentage }}%"></span>
+    </div>
+    <ul class="completeness-list">
+      {% for item in completeness.items %}
+        <li class="{% if item.done %}is-done{% endif %}">
+          <span class="completeness-mark" aria-hidden="true">{% if item.done %}✓{% else %}○{% endif %}</span>
+          <span class="visually-hidden">{% if item.done %}Complete:{% else %}Missing:{% endif %}</span>
+          {{ item.label }}
+        </li>
+      {% endfor %}
+    </ul>
+  </aside>
+{% endif %}

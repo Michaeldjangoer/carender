@@ -22,13 +22,19 @@ keeps the app usable on slow or unstable connections.
 
 ## Features (Phases 1–2)
 
-- **Accounts & profiles** — register, log in, log out using Django's default `User` model plus a
-  `Profile` with display name, bio, headline, location, avatar, Markdown resume, optional PDF
-  resume, and portfolio/social links (personal website, Instagram, ArtStation, Behance, LinkedIn).
-  Logged-in users edit only their own profile. Avatars accept JPG/PNG/WebP/GIF up to 2 MB; PDF
-  resumes must have a `.pdf` extension, a `%PDF-` header and be up to 5 MB. Website and social
-  links must start with `http://` or `https://` and appear as compact link buttons in the profile
-  header (also shown in the Resume tab).
+- **Accounts & profiles** — register, log in, log out and reset a forgotten password using Django's
+  default `User` model plus a `Profile` with display name, bio, headline, location, avatar, Markdown
+  resume, optional PDF resume, and portfolio/social links (personal website, Instagram, ArtStation,
+  Behance, LinkedIn). Password reset uses Django's built-in views at `/password-reset/` with a
+  rate-limited request endpoint and a generic "check your email" confirmation that never reveals
+  whether an account exists; development uses the console email backend, while production requires
+  configured SMTP (a clear startup warning is logged if SMTP is missing). Logged-in users edit only
+  their own profile. Avatars accept JPG/PNG/WebP/GIF up to 2 MB; PDF resumes must have a `.pdf`
+  extension, a `%PDF-` header and be up to 5 MB. Website and social links must start with `http://`
+  or `https://` and appear as compact, accessible link buttons (`aria-label`,
+  `rel="noopener noreferrer"`) in the profile header (also shown in the Resume tab). The profile
+  overview and edit page show a small "Profile completeness" checklist (avatar, display name,
+  headline, bio, at least one social link, resume) with a percentage; it disappears at 100%.
 - **Profile sections/tabs** — automatically derived from the designer's content (no custom folder
   tables):
   - **Overview** (`/u/<username>/`) — up to three recent projects (with a View all link) above the
@@ -212,11 +218,11 @@ keeps the app usable on slow or unstable connections.
   `build.sh` forces production settings and runs `check --deploy` at warning level.
 - **Lightweight rate limiting** — cache-backed fixed-window limits protect `login` (10/min),
   `register` (5/hour), `like` (60/min), `comment` (20/min), `follow`/unfollow (30/min),
-  `purchase` (30/min), `upload` (30/min) and `contact` (5/hour) endpoints, returning a styled
-  `429.html` page with `Retry-After`. Every value is configurable (`RATE_LIMIT_LOGIN`,
-  `RATE_LIMIT_REGISTER`, `RATE_LIMIT_LIKE`, `RATE_LIMIT_COMMENT`, `RATE_LIMIT_FOLLOW`,
-  `RATE_LIMIT_PURCHASE`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_CONTACT` as
-  `count/window_seconds`), can be disabled with
+  `purchase` (30/min), `upload` (30/min), `contact` (5/hour) and `password_reset` (5/hour)
+  endpoints, returning a styled `429.html` page with `Retry-After`. Every value is configurable
+  (`RATE_LIMIT_LOGIN`, `RATE_LIMIT_REGISTER`, `RATE_LIMIT_LIKE`, `RATE_LIMIT_COMMENT`,
+  `RATE_LIMIT_FOLLOW`, `RATE_LIMIT_PURCHASE`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_CONTACT`,
+  `RATE_LIMIT_PASSWORD_RESET` as `count/window_seconds`), can be disabled with
   `RATE_LIMIT_ENABLED=False`, and fails open if the cache is unavailable.
   `RATE_LIMIT_TRUST_X_FORWARDED_FOR=true` uses the first `X-Forwarded-For` IP when running behind
   a trusted proxy such as Render's load balancer (the Render blueprint enables it).
@@ -262,8 +268,9 @@ cdsm/
 │   ├── asgi.py               # Defaults to production settings
 │   └── tests.py              # Phase 4 settings/cache/DB/rate-limit tests
 ├── accounts/                 # Users: profile fields, resume PDF, follows, auth
-│   ├── models.py             # Profile, Follow
-│   ├── forms.py              # RegisterForm, StyledLoginForm, ProfileForm
+│   ├── models.py             # Profile (social links, completeness), Follow
+│   ├── forms.py              # RegisterForm, StyledLoginForm, StyledPasswordResetForm,
+│   │                         # StyledSetPasswordForm, ProfileForm
 │   ├── signals.py            # Auto-creates a Profile; invalidates caches on writes
 │   ├── templates/widgets/    # avatar_input.html (custom clearable avatar/resume widget)
 │   ├── views.py              # Auth + profile overview/tabs + profile edit
@@ -307,6 +314,8 @@ cdsm/
 │   ├── posts/                # gallery, gallery_3d, post_detail, post_create, post_confirm_delete, _post_card
 │   ├── projects/             # project_list, project_detail, project_form, confirm delete, card
 │   ├── marketplace/          # product_list, product_detail, checkout, seller_dashboard, forms
+│   ├── pages/                # about, contact
+│   ├── registration/         # password_reset_form, done, confirm, complete, email, subject
 │   └── accounts/             # login, register, profile, profile_edit, profile_projects,
 │                             # profile_articles, profile_videos, profile_files, profile_resume
 ├── static/
@@ -505,6 +514,10 @@ plan for the future API/auth boundary.
 | `/login/` | Log in | Public |
 | `/register/` | Register | Public |
 | `/logout/` | Log out (POST) | Logged in |
+| `/password-reset/` | Request a password reset email (rate limited) | Public |
+| `/password-reset/done/` | Generic "check your email" confirmation | Public |
+| `/reset/<uidb64>/<token>/` | Choose a new password from an emailed link | Public |
+| `/reset/done/` | Password updated confirmation | Public |
 | `/about/` | About Carender and parent brand Caromputer | Public |
 | `/contact/` | Contact form (stored in DB, rate limited) and direct contact email | Public |
 | `/marketplace/` | Marketplace listings (active products) | Public |
@@ -527,8 +540,9 @@ plan for the future API/auth boundary.
 python manage.py test
 ```
 
-Test count: **255 tests** cover registration, login/logout and safe `next` redirects; gallery
-listing, empty states, search, content-kind filters, combined filters, query escaping and pagination
+Test count: **319 tests** cover registration, login/logout, password reset and safe `next`
+redirects; gallery listing, empty states, search, content-kind filters, combined filters, query
+escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
 (toggle, anonymous redirect, method restriction); project-file download headers; upload validation
 (missing images, too many images, unsupported project file, fake image bytes); all content kinds
@@ -567,12 +581,18 @@ non-HTTPS CSRF-origin, deploy-check and proxy-redirect-loop tests, and Celery mi
 and idempotency tests. Media-serving tests cover public post images, private-project image
 visibility/cache headers, public media allow-list prefixes, blocked unknown paths and that project
 files are never exposed by the media route; production tests also confirm production media serving
-is opt-in. Creator-profile tests cover saving and displaying the four social links on profile tabs,
-rejecting non-http(s) social URLs, and showing up to three visible recent projects on the overview
-while hiding private projects from non-owners. Marketing-page tests cover `/about/` copy,
-`/contact/` form rendering and validation, valid submissions with PRG success messages, the
-contact rate limit, footer About/Contact links on home and post detail, the admin mark-handled
-action, and the safe `CONTACT_EMAIL` fallback.
+is opt-in. Creator-profile tests cover saving and displaying the five social/portfolio links as
+accessible buttons with `aria-label` and `rel="noopener noreferrer"` on the profile header and
+Resume tab, rejecting non-http(s) social URLs, profile completeness (shown for incomplete profiles
+on overview/edit, hidden at 100%, PDF resume counted), and showing up to three visible recent
+projects on the overview while hiding private projects from non-owners. Password-reset tests cover
+the request email and token (locmem backend), generic done message that never reveals whether an
+account exists, confirm/new-password flow, invalid-token error, invalid email validation, shared
+auth layout and the rate-limited request endpoint (429 + `Retry-After`); settings tests confirm
+production logs a clear startup warning when SMTP is not configured. Marketing-page tests cover
+`/about/` copy, `/contact/` form rendering and validation, valid submissions with PRG success
+messages, the contact rate limit, footer About/Contact links on home and post detail, the admin
+mark-handled action, and the safe `CONTACT_EMAIL` fallback.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once
@@ -622,6 +642,7 @@ Settings are split into `cdsm/settings/base.py` (shared), `development.py` (loca
 | `RATE_LIMIT_PURCHASE` | `30/60` | Buy/pay POST limit per user/IP. |
 | `RATE_LIMIT_UPLOAD` | `30/60` | Post/project/profile/course/listing mutation limit per user/IP. |
 | `RATE_LIMIT_CONTACT` | `5/3600` | Contact form POST limit per user/IP. |
+| `RATE_LIMIT_PASSWORD_RESET` | `5/3600` | Password reset request POST limit per user/IP. |
 
 ### Database
 
@@ -653,16 +674,23 @@ Settings are split into `cdsm/settings/base.py` (shared), `development.py` (loca
 | `CELERY_BROKER_URL` | `memory://` (dev); `REDIS_URL` or `redis://127.0.0.1:6379/1` (prod) | Celery broker. Development runs eagerly with no worker. |
 | `CELERY_RESULT_BACKEND` | _(none)_ | Optional result backend URL (tasks ignore results unless set). |
 | `CELERY_TASK_ALWAYS_EAGER` | `1` (dev), `0` (prod) | Run tasks inline during requests in development/tests. |
-| `DJANGO_EMAIL_BACKEND` | console (dev); SMTP (prod) | Email backend for purchase receipts. |
-| `DJANGO_EMAIL_HOST` | `localhost` | SMTP host. |
+| `DJANGO_EMAIL_BACKEND` | console (dev); SMTP (prod) | Email backend for password reset and purchase receipt emails. |
+| `DJANGO_EMAIL_HOST` | `localhost` | SMTP host. Required in production unless another email backend is configured. |
 | `DJANGO_EMAIL_PORT` | `25` | SMTP port. |
 | `DJANGO_EMAIL_HOST_USER` | _(empty)_ | SMTP username. |
 | `DJANGO_EMAIL_HOST_PASSWORD` | _(empty)_ | SMTP password. |
 | `DJANGO_EMAIL_USE_TLS` | `0` | Use STARTTLS. |
 | `DJANGO_EMAIL_USE_SSL` | `0` | Use implicit TLS (usually port 465). |
 | `DJANGO_EMAIL_TIMEOUT` | `10` | SMTP timeout in seconds. |
-| `DJANGO_DEFAULT_FROM_EMAIL` | `Carender <no-reply@carender.local>` | From address for receipt emails. |
+| `DJANGO_DEFAULT_FROM_EMAIL` | `Carender <no-reply@carender.local>` | From address for password reset and receipt emails. |
 | `CONTACT_EMAIL` | _(empty -> `contact@carender.example`)_ | Public contact address shown on `/contact/`. Not a secret. |
+
+Password reset emails (`/password-reset/`) use Django's console email backend in development, so
+the message and reset link are printed in the terminal. Production uses the configured SMTP backend
+through the `DJANGO_EMAIL_*` variables; configure `DJANGO_EMAIL_HOST` (plus port, credentials and
+TLS/SSL as needed) and `DJANGO_DEFAULT_FROM_EMAIL` to deliver password reset and purchase receipt
+emails. If production starts with the default SMTP backend but no SMTP host configured, it logs a
+clear startup warning instead of crashing, and emails are not delivered until SMTP is configured.
 
 ### Media and marketplace
 
@@ -807,7 +835,7 @@ review the security checks (the same command runs in `build.sh`).
 
 Kept out to stay small and reliable:
 
-- Notifications, password reset emails, full-text search engine.
+- Notifications, full-text search engine.
 - Real-time upload progress bars / chunked uploads (useful for large `.blend` files on unstable
   connections).
 - Custom profile folders/ordering — profile sections are derived automatically from post kinds and

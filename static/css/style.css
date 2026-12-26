@@ -997,6 +997,10 @@ p {
   font-weight: 650;
 }
 
+.auth-alt-secondary {
+  margin-top: 8px;
+}
+
 .form-group {
   margin-bottom: 18px;
 }
@@ -2215,6 +2219,87 @@ textarea.field-input {
   width: 14px;
   height: 14px;
   flex-shrink: 0;
+}
+
+.profile-link:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+.profile-completeness {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 24px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+}
+
+.auth-card .profile-completeness {
+  margin: 0 0 20px;
+}
+
+.completeness-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.completeness-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.completeness-pct {
+  color: #c9d4ff;
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+
+.completeness-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.completeness-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #7c6cff, #38bdf8);
+}
+
+.completeness-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.completeness-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.completeness-list li.is-done {
+  color: var(--text);
+}
+
+.completeness-mark {
+  width: 14px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--faint);
+}
+
+.completeness-list li.is-done .completeness-mark {
+  color: #7ef0c0;
 }
 
 .profile-tabs {
@@ -3459,6 +3544,18 @@ html[data-theme="light"] .theme-icon-moon {
 [data-theme="light"] .kind-badge {
   background: rgba(255, 255, 255, 0.58);
   border-color: rgba(20, 32, 61, 0.14);
+}
+
+[data-theme="light"] .completeness-pct {
+  color: #4338ca;
+}
+
+[data-theme="light"] .completeness-bar {
+  background: rgba(20, 32, 61, 0.1);
+}
+
+[data-theme="light"] .completeness-list li.is-done .completeness-mark {
+  color: #047857;
 }
 
 [data-theme="light"] .section-link,

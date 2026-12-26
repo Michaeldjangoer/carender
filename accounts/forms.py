@@ -3,7 +3,12 @@ from urllib.parse import urlsplit
 
 from django import forms
 from django.conf import settings
-from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.contrib.auth.forms import (
+    AuthenticationForm,
+    PasswordResetForm,
+    SetPasswordForm,
+    UserCreationForm,
+)
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.db.models.fields.files import FieldFile
@@ -65,6 +70,32 @@ class StyledLoginForm(AuthenticationForm):
         self.fields["password"].widget.attrs.update(
             {"class": INPUT_CLASS, "autocomplete": "current-password"}
         )
+
+
+class StyledPasswordResetForm(PasswordResetForm):
+    """Password reset request form using the shared auth field styling."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["email"].widget.attrs.update(
+            {
+                "class": INPUT_CLASS,
+                "autocomplete": "email",
+                "placeholder": "you@example.com",
+                "autofocus": True,
+            }
+        )
+
+
+class StyledSetPasswordForm(SetPasswordForm):
+    """New-password form for the reset confirmation page."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field_name in ("new_password1", "new_password2"):
+            self.fields[field_name].widget.attrs.update(
+                {"class": INPUT_CLASS, "autocomplete": "new-password"}
+            )
 
 
 class AvatarClearableInput(forms.ClearableFileInput):
