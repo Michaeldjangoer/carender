@@ -108,6 +108,11 @@
 
   <footer class="site-footer">
     <p>Carender — Car Design Social Media by Caromputer. Share the process, inspire the next design.</p>
+    <nav class="footer-links" aria-label="Footer">
+      <a href="{% url 'about' %}">About</a>
+      <span aria-hidden="true">&middot;</span>
+      <a href="{% url 'contact' %}">Contact</a>
+    </nav>
   </footer>
 
   <script src="{% static 'js/app.js' %}" defer></script>

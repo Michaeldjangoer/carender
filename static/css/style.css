@@ -1233,6 +1233,37 @@ textarea.field-input {
   font-size: 0.82rem;
 }
 
+.site-footer p {
+  margin: 0 0 8px;
+}
+
+.footer-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.footer-links a {
+  color: var(--faint);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.footer-links a:hover {
+  color: var(--text);
+}
+
+.contact-direct {
+  margin-bottom: 20px;
+}
+
+.contact-direct a {
+  color: #c7d2fe;
+  font-weight: 650;
+}
+
 /* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */

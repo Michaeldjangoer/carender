@@ -78,6 +78,7 @@ INSTALLED_APPS = [
     "projects",
     "posts",
     "marketplace",
+    "pages",
 ]
 
 MIDDLEWARE = [
@@ -252,6 +253,7 @@ RATE_LIMITS = {
     "follow": os.environ.get("RATE_LIMIT_FOLLOW", "30/60"),
     "purchase": os.environ.get("RATE_LIMIT_PURCHASE", "30/60"),
     "upload": os.environ.get("RATE_LIMIT_UPLOAD", "30/60"),
+    "contact": os.environ.get("RATE_LIMIT_CONTACT", "5/3600"),
 }
 
 # ---------------------------------------------------------------------------
@@ -292,6 +294,9 @@ DEFAULT_FROM_EMAIL = os.environ.get(
     "DJANGO_DEFAULT_FROM_EMAIL",
     "Carender <no-reply@carender.local>",
 )
+# Public contact address shown on /contact/. Empty falls back to a safe
+# placeholder in pages.views; this is display information, not a credential.
+CONTACT_EMAIL = os.environ.get("CONTACT_EMAIL", "").strip()
 
 # ---------------------------------------------------------------------------
 # Uploads

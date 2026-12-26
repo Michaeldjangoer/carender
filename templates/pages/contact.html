@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Contact - Carender{% endblock %}
+{% block meta_description %}Contact the Carender team with questions, feedback, bug reports or ideas about the car design community.{% endblock %}
+
+{% block content %}
+  <div class="auth-wrap" style="align-items: start; padding-top: 24px;">
+    <section class="auth-card wide glass">
+      <div class="auth-head">
+        <span class="eyebrow">Contact</span>
+        <h1>Get in touch</h1>
+        <p>Questions, feedback, bug reports or ideas for Carender? Send a message below.</p>
+      </div>
+
+      <p class="contact-direct muted">
+        Prefer email? Write to
+        <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.
+        Replies may take a few days.
+      </p>
+
+      <form method="post" action="{% url 'contact' %}" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+          <div class="form-errors">{{ form.non_field_errors }}</div>
+        {% endif %}
+
+        {% include "partials/field.html" with field=form.name %}
+        {% include "partials/field.html" with field=form.email %}
+        {% include "partials/field.html" with field=form.subject %}
+        {% include "partials/field.html" with field=form.message %}
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary btn-block">Send message</button>
+        </div>
+      </form>
+
+      <p class="auth-alt">New here? <a href="{% url 'about' %}">Learn about Carender</a>.</p>
+    </section>
+  </div>
+{% endblock %}

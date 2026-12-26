@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}About - Carender{% endblock %}
+{% block meta_description %}Carender is a social gallery for car designers, concept artists and 3D modelers: share renders, sketches, articles, videos and 3D files, build projects and sell on the marketplace.{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    <a class="btn btn-glass btn-sm" href="{% url 'gallery' %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      Back to Gallery
+    </a>
+  </div>
+
+  <article class="panel glass prose-panel">
+    <span class="eyebrow">About Carender</span>
+    <h1>Where car designers show their work.</h1>
+    <div class="prose">
+      <p>
+        Carender is a social gallery for car designers, concept artists and 3D modelers.
+        Share your renders, sketches, articles and videos, or upload 3D files for others
+        to discover. It is a place to show the process behind a design as well as the
+        finished result.
+      </p>
+      <p>
+        Build projects to organize related posts, follow designers whose work inspires
+        you, and join the conversation with likes and comments. When you are ready,
+        list eligible 3D files or articles on the marketplace and sell your work
+        directly to buyers.
+      </p>
+
+      <h2>Built by Caromputer</h2>
+      <p>
+        Carender is part of <a href="https://github.com/Michaeldjangoer/caromputer" target="_blank" rel="noopener noreferrer">Caromputer</a>,
+        our parent brand for tools and communities around car design and 3D creation.
+        Carender is the first community built under that umbrella.
+      </p>
+
+      <h2>Get in touch</h2>
+      <p>
+        Have feedback, a bug report or an idea for Carender? Visit the
+        <a href="{% url 'contact' %}">Contact page</a> or write to
+        <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.
+      </p>
+
+      <div class="empty-actions" style="justify-content: flex-start;">
+        <a class="btn btn-primary" href="{% url 'gallery' %}">Explore the gallery</a>
+        {% if not user.is_authenticated %}
+          <a class="btn btn-glass" href="{% url 'register' %}">Create free account</a>
+        {% endif %}
+        <a class="btn btn-glass" href="{% url 'contact' %}">Contact us</a>
+      </div>
+    </div>
+  </article>
+{% endblock %}

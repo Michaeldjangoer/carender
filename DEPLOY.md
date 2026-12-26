@@ -123,6 +123,8 @@ database), and rotate any secret that is accidentally exposed.
    | `DATABASE_URL` | PostgreSQL Internal Database URL from the database page |
    | `PYTHON_VERSION` | `3.13.7` |
    | `RATE_LIMIT_TRUST_X_FORWARDED_FOR` | `true` |
+   | `RATE_LIMIT_CONTACT` | Optional: contact form limit, default `5/3600` |
+   | `CONTACT_EMAIL` | Optional: public email shown on `/contact/` (empty uses a safe placeholder) |
    | `DJANGO_SERVE_MEDIA` | `true` (unless object storage/CDN serves media) |
    | `DJANGO_MEDIA_ROOT` | Optional: `/var/data/media` when a persistent disk is attached |
 
@@ -167,7 +169,10 @@ These are not required for the site to start, but production background tasks ne
 6. Open **Profile → Edit profile**, add website/Instagram/ArtStation/Behance/LinkedIn links,
    headline and resume text, save, then confirm the link buttons appear in the profile header,
    recent projects appear on the overview, and the Resume tab renders.
-7. Optional check in **Shell**:
+7. Open `/about/` and `/contact/` to confirm the marketing pages load and the footer links
+   appear; submit a test contact message and check it in `/admin/` under
+   **Pages -> Contact messages**.
+8. Optional check in **Shell**:
    `python manage.py check --deploy --fail-level WARNING` should report no issues.
 
 ## Common failures

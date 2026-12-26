@@ -32,6 +32,7 @@ def handler400(request, exception=None):
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("", include("pages.urls")),
     path("", include("projects.urls")),
     path("", include("posts.urls")),
     path("", include("accounts.urls")),

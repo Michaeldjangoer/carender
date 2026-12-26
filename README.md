@@ -86,6 +86,10 @@ keeps the app usable on slow or unstable connections.
 - **Follow system** — follow/unfollow another designer from any profile tab. Self-follow and
   duplicate follows are prevented at both view and database levels.
 - **Consistent navigation** — Gallery, Projects, Upload, Profile and auth links.
+- **About & Contact pages** — `/about/` explains Carender and links to parent brand
+  Caromputer; `/contact/` stores submissions in the database (`pages.ContactMessage`),
+  shows the owner email from `CONTACT_EMAIL` (safe placeholder if unset) and is rate
+  limited. Footer links to both pages appear on every page.
 - **Responsive & accessible** — desktop/tablet/mobile layouts, visible focus rings, labelled
   controls, reduced-motion support, and forms/links that still work without JavaScript.
 - **Admin** - all models are registered in Django admin (`/admin/`) for moderation and cleanup.
@@ -208,10 +212,11 @@ keeps the app usable on slow or unstable connections.
   `build.sh` forces production settings and runs `check --deploy` at warning level.
 - **Lightweight rate limiting** — cache-backed fixed-window limits protect `login` (10/min),
   `register` (5/hour), `like` (60/min), `comment` (20/min), `follow`/unfollow (30/min),
-  `purchase` (30/min) and `upload` (30/min) endpoints, returning a styled `429.html` page with
-  `Retry-After`. Every value is configurable (`RATE_LIMIT_LOGIN`, `RATE_LIMIT_REGISTER`,
-  `RATE_LIMIT_LIKE`, `RATE_LIMIT_COMMENT`, `RATE_LIMIT_FOLLOW`, `RATE_LIMIT_PURCHASE`,
-  `RATE_LIMIT_UPLOAD` as `count/window_seconds`), can be disabled with
+  `purchase` (30/min), `upload` (30/min) and `contact` (5/hour) endpoints, returning a styled
+  `429.html` page with `Retry-After`. Every value is configurable (`RATE_LIMIT_LOGIN`,
+  `RATE_LIMIT_REGISTER`, `RATE_LIMIT_LIKE`, `RATE_LIMIT_COMMENT`, `RATE_LIMIT_FOLLOW`,
+  `RATE_LIMIT_PURCHASE`, `RATE_LIMIT_UPLOAD`, `RATE_LIMIT_CONTACT` as
+  `count/window_seconds`), can be disabled with
   `RATE_LIMIT_ENABLED=False`, and fails open if the cache is unavailable.
   `RATE_LIMIT_TRUST_X_FORWARDED_FOR=true` uses the first `X-Forwarded-For` IP when running behind
   a trusted proxy such as Render's load balancer (the Render blueprint enables it).
@@ -341,6 +346,7 @@ cdsm/
 | `marketplace.Product` | `seller`, `kind` (`file`/`article`/`course`), optional one-to-one `post`, course `title`/`description`/`cover_image`, `price`, `currency`, `is_active`, timestamps. |
 | `marketplace.ProductVideo` | Ordered lesson link (`url`, optional `title`, `order`) belonging to a course. |
 | `marketplace.Order` | Buyer/seller and product snapshots, `amount`, `currency`, stored `platform_fee` and `commission_rate`, `payment_status` (`pending`/`paid`/`cancelled`), `payment_reference`, `payment_provider`, `paid_at`, `receipt_sent_at`, timestamps. |
+| `pages.ContactMessage` | `name`, `email`, `subject`, `message` (max 2000 chars), `created_at`, `is_handled`. Submitted via `/contact/`. |
 
 Avatars are stored under `media/avatars/YYYY/MM/` and resumes under `media/resumes/YYYY/MM/` with
 collision-free random names. Original extensions are validated against narrow allowlists (and
@@ -499,6 +505,8 @@ plan for the future API/auth boundary.
 | `/login/` | Log in | Public |
 | `/register/` | Register | Public |
 | `/logout/` | Log out (POST) | Logged in |
+| `/about/` | About Carender and parent brand Caromputer | Public |
+| `/contact/` | Contact form (stored in DB, rate limited) and direct contact email | Public |
 | `/marketplace/` | Marketplace listings (active products) | Public |
 | `/marketplace/p/<uuid>/` | Product detail, preview, buy button and purchased content | Public; inactive listing owner/buyer only |
 | `/marketplace/p/<uuid>/buy/` | Create or reuse a pending order (POST) | Logged in |
@@ -561,7 +569,10 @@ visibility/cache headers, public media allow-list prefixes, blocked unknown path
 files are never exposed by the media route; production tests also confirm production media serving
 is opt-in. Creator-profile tests cover saving and displaying the four social links on profile tabs,
 rejecting non-http(s) social URLs, and showing up to three visible recent projects on the overview
-while hiding private projects from non-owners.
+while hiding private projects from non-owners. Marketing-page tests cover `/about/` copy,
+`/contact/` form rendering and validation, valid submissions with PRG success messages, the
+contact rate limit, footer About/Contact links on home and post detail, the admin mark-handled
+action, and the safe `CONTACT_EMAIL` fallback.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once
@@ -610,6 +621,7 @@ Settings are split into `cdsm/settings/base.py` (shared), `development.py` (loca
 | `RATE_LIMIT_FOLLOW` | `30/60` | Follow/unfollow POST limit per user/IP. |
 | `RATE_LIMIT_PURCHASE` | `30/60` | Buy/pay POST limit per user/IP. |
 | `RATE_LIMIT_UPLOAD` | `30/60` | Post/project/profile/course/listing mutation limit per user/IP. |
+| `RATE_LIMIT_CONTACT` | `5/3600` | Contact form POST limit per user/IP. |
 
 ### Database
 
@@ -650,6 +662,7 @@ Settings are split into `cdsm/settings/base.py` (shared), `development.py` (loca
 | `DJANGO_EMAIL_USE_SSL` | `0` | Use implicit TLS (usually port 465). |
 | `DJANGO_EMAIL_TIMEOUT` | `10` | SMTP timeout in seconds. |
 | `DJANGO_DEFAULT_FROM_EMAIL` | `Carender <no-reply@carender.local>` | From address for receipt emails. |
+| `CONTACT_EMAIL` | _(empty -> `contact@carender.example`)_ | Public contact address shown on `/contact/`. Not a secret. |
 
 ### Media and marketplace
 
