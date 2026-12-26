@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}{{ contact.subject }} - Contact messages - Carender{% endblock %}
+{% block meta_description %}Staff-only view of a Carender contact message.{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    <a class="btn btn-glass btn-sm" href="{% url 'dashboard:contact_list' %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      All contact messages
+    </a>
+    <a class="btn btn-glass btn-sm" href="{% url 'dashboard:index' %}">Admin dashboard</a>
+  </div>
+
+  <section class="page-head">
+    <div>
+      <span class="eyebrow">Staff only</span>
+      <h1>{{ contact.subject }}</h1>
+      <p class="muted">
+        Received {{ contact.created_at|date:"M j, Y H:i" }} from
+        {{ contact.name }} &lt;{{ contact.email }}&gt;.
+      </p>
+    </div>
+    <div class="action-row">
+      <a class="btn btn-glass" href="{% url 'contact' %}">Open /contact/</a>
+    </div>
+  </section>
+
+  <div class="dashboard-split">
+    <section class="dashboard-panel glass" aria-labelledby="message-body-heading">
+      <div class="section-head">
+        <h2 id="message-body-heading">Message</h2>
+        {% if contact.is_handled %}
+          <span class="kind-badge badge-handled">Handled</span>
+        {% else %}
+          <span class="kind-badge badge-open">Open</span>
+        {% endif %}
+      </div>
+      <div class="contact-message-body">{{ contact.message|linebreaksbr }}</div>
+    </section>
+
+    <aside class="dashboard-panel glass" aria-labelledby="message-meta-heading">
+      <div class="section-head">
+        <h2 id="message-meta-heading">Details</h2>
+      </div>
+      <dl class="contact-meta-list">
+        <div>
+          <dt>Name</dt>
+          <dd>{{ contact.name }}</dd>
+        </div>
+        <div>
+          <dt>Email</dt>
+          <dd><a href="mailto:{{ contact.email }}">{{ contact.email }}</a></dd>
+        </div>
+        <div>
+          <dt>Subject</dt>
+          <dd>{{ contact.subject }}</dd>
+        </div>
+        <div>
+          <dt>Received</dt>
+          <dd>{{ contact.created_at|date:"M j, Y H:i" }}</dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd>{% if contact.is_handled %}Handled{% else %}Open / unhandled{% endif %}</dd>
+        </div>
+      </dl>
+
+      <form method="post" action="{% url 'dashboard:toggle_contact_handled' pk=contact.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-block {% if contact.is_handled %}btn-glass{% else %}btn-primary{% endif %}">
+          {% if contact.is_handled %}Mark as open again{% else %}Mark as handled{% endif %}
+        </button>
+      </form>
+    </aside>
+  </div>
+{% endblock %}

@@ -45,6 +45,15 @@
           Marketplace
         </a>
 
+        {% if user.is_authenticated and user.is_staff %}
+          <a class="nav-link{% if request.resolver_match.app_name == 'dashboard' %} is-active{% endif %}"
+             href="{% url 'dashboard:index' %}"
+             {% if request.resolver_match.app_name == 'dashboard' %}aria-current="page"{% endif %}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            Dashboard
+          </a>
+        {% endif %}
+
         <a class="nav-link nav-cta" href="{% url 'post_create' %}"
            {% if request.resolver_match.url_name == 'post_create' %}aria-current="page"{% endif %}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>

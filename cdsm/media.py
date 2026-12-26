@@ -5,9 +5,9 @@ behaviour matches production. It is intentionally allow-listed:
 
 - ``avatars/``, ``resumes/`` and ``marketplace/covers/`` are public images/PDFs.
 - ``posts/images/`` and ``posts/previews/`` are served only when the linked
-  post is visible to the requester (private-project and draft media return 404
-  to everyone else) and are marked ``private, no-store`` when the post belongs
-  to a private project or is a draft.
+  post is visible to the requester (private-project, draft and hidden media
+  return 404 to everyone else) and are marked ``private, no-store`` when the
+  post belongs to a private project, is a draft or is hidden by moderator.
 - ``posts/files/`` is never served here: project files stay behind the
   visibility- and purchase-checked ``/post/<id>/download/`` and
   ``/post/<id>/model/`` endpoints.
@@ -50,7 +50,7 @@ def _authorize_post_media(request, path, field_name):
     if image is None or not can_view_post(request.user, image.post):
         raise Http404("Media not found.")
     post = image.post
-    if post.is_draft or (post.project_id and post.project.is_private):
+    if post.is_draft or post.is_hidden or (post.project_id and post.project.is_private):
         return PRIVATE_CACHE_CONTROL
     return PUBLIC_CACHE_CONTROL
 

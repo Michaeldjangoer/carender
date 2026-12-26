@@ -1,0 +1,475 @@
+{% extends "base.html" %}
+
+{% block title %}Admin dashboard - Carender{% endblock %}
+{% block meta_description %}Staff-only Carender admin dashboard for community metrics, moderation, contact messages and health diagnostics.{% endblock %}
+
+{% block content %}
+  <div class="dashboard-page">
+    <section class="page-head">
+      <div>
+        <span class="eyebrow">Staff only</span>
+        <h1>Admin dashboard</h1>
+        <p class="muted">
+          Community metrics, recent activity, moderation tools, contact messages
+          and read-only health diagnostics.
+        </p>
+      </div>
+      <div class="action-row">
+        <a class="btn btn-primary" href="{% url 'dashboard:contact_list' %}">
+          Contact messages
+          {% if metrics.contacts_open %}
+            <span class="count-pill">{{ metrics.contacts_open }} open</span>
+          {% endif %}
+        </a>
+        <a class="btn btn-glass" href="{% url 'contact' %}">Public contact page</a>
+        <a class="btn btn-glass" href="{% url 'gallery' %}">View gallery</a>
+      </div>
+    </section>
+
+    <section aria-labelledby="metrics-heading">
+      <div class="section-head">
+        <h2 id="metrics-heading">At a glance</h2>
+        <span class="count-pill">Live totals</span>
+      </div>
+      <div class="dashboard-metrics">
+        <article class="metric-card glass">
+          <span class="metric-label">Users</span>
+          <strong class="metric-value">{{ metrics.users_total }}</strong>
+          <span class="metric-sub">New in last 7 days: {{ metrics.users_new_7d }}</span>
+        </article>
+
+        <article class="metric-card glass">
+          <span class="metric-label">Posts</span>
+          <strong class="metric-value">{{ metrics.posts_total }}</strong>
+          <div class="metric-breakdown">
+            <div class="metric-breakdown-row"><span>Published</span><strong>{{ metrics.posts_published }}</strong></div>
+            <div class="metric-breakdown-row"><span>Drafts</span><strong>{{ metrics.posts_drafts }}</strong></div>
+            <div class="metric-breakdown-row"><span>Hidden by moderator</span><strong>{{ metrics.posts_hidden }}</strong></div>
+          </div>
+        </article>
+
+        <article class="metric-card glass">
+          <span class="metric-label">Projects</span>
+          <strong class="metric-value">{{ metrics.projects_total }}</strong>
+          <div class="metric-breakdown">
+            <div class="metric-breakdown-row"><span>Public</span><strong>{{ metrics.projects_public }}</strong></div>
+            <div class="metric-breakdown-row"><span>Private</span><strong>{{ metrics.projects_private }}</strong></div>
+          </div>
+        </article>
+
+        <article class="metric-card glass">
+          <span class="metric-label">Marketplace listings</span>
+          <strong class="metric-value">{{ metrics.products_total }}</strong>
+          <div class="metric-breakdown">
+            <div class="metric-breakdown-row"><span>Active</span><strong>{{ metrics.products_active }}</strong></div>
+            <div class="metric-breakdown-row"><span>Inactive</span><strong>{{ metrics.products_inactive }}</strong></div>
+          </div>
+        </article>
+
+        <article class="metric-card glass">
+          <span class="metric-label">Orders</span>
+          <strong class="metric-value">{{ metrics.orders_total }}</strong>
+          <div class="metric-breakdown">
+            <div class="metric-breakdown-row"><span>Pending</span><strong>{{ metrics.orders_pending }}</strong></div>
+            <div class="metric-breakdown-row"><span>Paid</span><strong>{{ metrics.orders_paid }}</strong></div>
+            <div class="metric-breakdown-row"><span>Cancelled</span><strong>{{ metrics.orders_cancelled }}</strong></div>
+          </div>
+        </article>
+
+        <article class="metric-card glass">
+          <span class="metric-label">Open contact messages</span>
+          <strong class="metric-value">{{ metrics.contacts_open }}</strong>
+          <span class="metric-sub">Total received: {{ metrics.contacts_total }}</span>
+        </article>
+
+        <article class="metric-card metric-card--wide glass">
+          <span class="metric-label">Paid sales (gross by currency)</span>
+          <div class="metric-breakdown">
+            {% for row in metrics.sales_by_currency %}
+              <div class="metric-breakdown-row">
+                <span>{{ row.currency }} &middot; {{ row.order_count }} paid order{{ row.order_count|pluralize }}</span>
+                <strong>{{ row.gross_display }}</strong>
+              </div>
+            {% endfor %}
+          </div>
+          <div class="metric-mini-grid">
+            <div>
+              <span class="metric-sub">Platform fees total</span>
+              <strong>{{ metrics.platform_fees_total|floatformat:2 }}</strong>
+            </div>
+            <div>
+              <span class="metric-sub">Net earnings estimate</span>
+              <strong>{{ metrics.net_earnings_estimate|floatformat:2 }}</strong>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="dashboard-panel glass" aria-labelledby="health-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="health-heading">Health diagnostics</h2>
+          <p class="muted">Read-only configuration state. Secret values are never shown here.</p>
+        </div>
+        <span class="count-pill">Read only</span>
+      </div>
+      <ul class="health-list">
+        <li class="health-item">
+          <span class="health-label">Payment gateways</span>
+          <span class="health-value">
+            {{ diagnostics.gateway_summary }}
+            {% if diagnostics.mock_only %}
+              <span class="kind-badge badge-open">Mock only</span>
+            {% else %}
+              <span class="kind-badge badge-handled">Gateway mode</span>
+            {% endif %}
+          </span>
+        </li>
+        <li class="health-item">
+          <span class="health-label">Redis cache configured</span>
+          <span class="health-value">
+            {% if diagnostics.cache_configured %}
+              <span class="kind-badge badge-handled">Configured</span>
+            {% else %}
+              <span class="kind-badge badge-inactive">Not configured</span>
+            {% endif %}
+          </span>
+        </li>
+        <li class="health-item">
+          <span class="health-label">SMTP email configured</span>
+          <span class="health-value">
+            {% if diagnostics.smtp_configured %}
+              <span class="kind-badge badge-handled">Configured</span>
+            {% else %}
+              <span class="kind-badge badge-inactive">Not configured</span>
+            {% endif %}
+          </span>
+        </li>
+        <li class="health-item">
+          <span class="health-label">Serve uploaded media</span>
+          <span class="health-value">
+            {% if diagnostics.serve_media %}
+              <span class="kind-badge badge-handled">Enabled</span>
+            {% else %}
+              <span class="kind-badge badge-inactive">Disabled</span>
+            {% endif %}
+          </span>
+        </li>
+      </ul>
+    </section>
+
+    <div class="dashboard-split">
+      <section class="dashboard-panel glass" aria-labelledby="recent-posts-heading">
+        <div class="section-head">
+          <h2 id="recent-posts-heading">Recent posts</h2>
+          <span class="count-pill">Latest {{ recent_posts|length }}</span>
+        </div>
+        {% if recent_posts %}
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Post</th>
+                  <th scope="col">Author</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Created</th>
+                  <th scope="col" class="cell-actions">Moderation</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for post in recent_posts %}
+                  <tr>
+                    <td class="cell-wrap">
+                      {% if not post.is_hidden %}
+                        <a href="{% url 'post_detail' pk=post.pk %}">{{ post.title }}</a>
+                      {% else %}
+                        {{ post.title }}
+                      {% endif %}
+                      <span class="muted">{{ post.get_kind_display }}</span>
+                    </td>
+                    <td>{{ post.author.username }}</td>
+                    <td>
+                      <div class="badge-row">
+                        {% if post.is_hidden %}
+                          <span class="kind-badge badge-hidden">Hidden</span>
+                        {% else %}
+                          <span class="kind-badge badge-handled">Visible</span>
+                        {% endif %}
+                        {% if post.is_draft %}<span class="kind-badge badge-draft">Draft</span>{% endif %}
+                      </div>
+                    </td>
+                    <td class="cell-nowrap">{{ post.created_at|date:"M j, Y" }}</td>
+                    <td class="cell-actions">
+                      <form class="inline-toggle-form" method="post"
+                            action="{% url 'dashboard:toggle_post_hidden' pk=post.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" class="btn btn-xs {% if post.is_hidden %}btn-glass{% else %}btn-danger{% endif %}">
+                          {% if post.is_hidden %}Unhide{% else %}Hide{% endif %}
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="muted">No posts yet.</p>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel glass" aria-labelledby="recent-users-heading">
+        <div class="section-head">
+          <h2 id="recent-users-heading">Recent users</h2>
+          <span class="count-pill">Latest {{ recent_users|length }}</span>
+        </div>
+        {% if recent_users %}
+          <div class="table-scroll">
+            <table class="data-table data-table--compact">
+              <thead>
+                <tr>
+                  <th scope="col">Username</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Joined</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for recent_user in recent_users %}
+                  <tr>
+                    <td>
+                      <a href="{% url 'profile' username=recent_user.username %}">{{ recent_user.username }}</a>
+                      {% if recent_user.is_staff %}<span class="kind-badge">Staff</span>{% endif %}
+                    </td>
+                    <td class="cell-wrap">
+                      {% if recent_user.email %}{{ recent_user.email }}{% else %}&mdash;{% endif %}
+                    </td>
+                    <td class="cell-nowrap">{{ recent_user.date_joined|date:"M j, Y" }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="muted">No users yet.</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <div class="dashboard-split">
+      <section class="dashboard-panel glass" aria-labelledby="recent-orders-heading">
+        <div class="section-head">
+          <h2 id="recent-orders-heading">Recent orders</h2>
+          <span class="count-pill">Latest {{ recent_orders|length }}</span>
+        </div>
+        {% if recent_orders %}
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Item</th>
+                  <th scope="col">Buyer / Seller</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Amount</th>
+                  <th scope="col">Created</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for order in recent_orders %}
+                  <tr>
+                    <td class="cell-wrap">{{ order.product_title }}</td>
+                    <td class="cell-wrap">
+                      {{ order.buyer.username }}
+                      <span class="muted">&larr; {% if order.seller %}{{ order.seller.username }}{% else %}{{ order.seller_username|default:"unknown seller" }}{% endif %}</span>
+                    </td>
+                    <td>
+                      {% if order.payment_status == 'paid' %}
+                        <span class="kind-badge badge-handled">Paid</span>
+                      {% elif order.payment_status == 'pending' %}
+                        <span class="kind-badge badge-open">Pending</span>
+                      {% else %}
+                        <span class="kind-badge badge-inactive">Cancelled</span>
+                      {% endif %}
+                    </td>
+                    <td class="cell-nowrap">{{ order.amount_display }}</td>
+                    <td class="cell-nowrap">{{ order.created_at|date:"M j, Y" }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="muted">No orders yet.</p>
+        {% endif %}
+      </section>
+
+      <section class="dashboard-panel glass" aria-labelledby="recent-paid-heading">
+        <div class="section-head">
+          <h2 id="recent-paid-heading">Recent paid orders</h2>
+          <span class="count-pill">Latest {{ recent_paid_orders|length }}</span>
+        </div>
+        {% if recent_paid_orders %}
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Item</th>
+                  <th scope="col">Seller</th>
+                  <th scope="col">Sale</th>
+                  <th scope="col">Platform fee</th>
+                  <th scope="col">Seller net</th>
+                  <th scope="col">Paid</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for sale in recent_paid_orders %}
+                  <tr>
+                    <td class="cell-wrap">
+                      {{ sale.product_title }}
+                      <span class="muted">by {{ sale.buyer.username }}</span>
+                    </td>
+                    <td>
+                      {% if sale.seller %}{{ sale.seller.username }}{% else %}{{ sale.seller_username|default:"unknown seller" }}{% endif %}
+                    </td>
+                    <td class="cell-nowrap">{{ sale.amount_display }}</td>
+                    <td class="cell-nowrap">{{ sale.platform_fee_display }}</td>
+                    <td class="cell-nowrap">{{ sale.seller_earnings_display }}</td>
+                    <td class="cell-nowrap">
+                      {% if sale.paid_at %}{{ sale.paid_at|date:"M j, Y" }}{% else %}{{ sale.created_at|date:"M j, Y" }}{% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="muted">No paid orders yet.</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <section class="dashboard-panel glass" aria-labelledby="recent-contacts-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="recent-contacts-heading">Recent contact messages</h2>
+          <p class="muted">Latest {{ recent_contacts|length }} of {{ metrics.contacts_total }} received through the public contact form.</p>
+        </div>
+        <div class="action-row">
+          <a class="btn btn-glass btn-sm" href="{% url 'contact' %}">Open /contact/</a>
+          <a class="btn btn-primary btn-sm" href="{% url 'dashboard:contact_list' %}">Manage all messages</a>
+        </div>
+      </div>
+      {% if recent_contacts %}
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Subject</th>
+                <th scope="col">From</th>
+                <th scope="col">Status</th>
+                <th scope="col">Received</th>
+                <th scope="col" class="cell-actions">Open</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for contact in recent_contacts %}
+                <tr>
+                  <td class="cell-wrap">
+                    <a href="{% url 'dashboard:contact_detail' pk=contact.pk %}">{{ contact.subject }}</a>
+                  </td>
+                  <td class="cell-wrap">{{ contact.name }} &middot; {{ contact.email }}</td>
+                  <td>
+                    {% if contact.is_handled %}
+                      <span class="kind-badge badge-handled">Handled</span>
+                    {% else %}
+                      <span class="kind-badge badge-open">Open</span>
+                    {% endif %}
+                  </td>
+                  <td class="cell-nowrap">{{ contact.created_at|date:"M j, Y" }}</td>
+                  <td class="cell-actions">
+                    <a class="btn btn-glass btn-xs" href="{% url 'dashboard:contact_detail' pk=contact.pk %}">View</a>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted">No contact messages yet. <a href="{% url 'contact' %}">Open the public contact page</a>.</p>
+      {% endif %}
+    </section>
+
+    <section class="dashboard-panel glass" aria-labelledby="listings-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="listings-heading">Marketplace listings</h2>
+          <p class="muted">Toggle listings active or inactive. Inactive listings are hidden from the marketplace and cannot be bought.</p>
+        </div>
+        <span class="count-pill">{{ products|length }} listing{{ products|length|pluralize }}</span>
+      </div>
+      {% if products %}
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Listing</th>
+                <th scope="col">Seller</th>
+                <th scope="col">Kind / Price</th>
+                <th scope="col">Status</th>
+                <th scope="col">Linked content</th>
+                <th scope="col" class="cell-actions">Availability</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for product in products %}
+                <tr>
+                  <td class="cell-wrap">{{ product.display_title }}</td>
+                  <td>{{ product.seller.username }}</td>
+                  <td class="cell-nowrap">
+                    {{ product.get_kind_display }}
+                    <span class="muted">{{ product.price_display }}</span>
+                  </td>
+                  <td>
+                    {% if product.is_active %}
+                      <span class="kind-badge badge-sale">For sale</span>
+                    {% else %}
+                      <span class="kind-badge badge-inactive">Inactive</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    {% if product.post_id %}
+                      {% if product.post.is_hidden %}
+                        <span class="kind-badge badge-hidden">Linked post hidden</span>
+                      {% elif product.post.is_draft %}
+                        <span class="kind-badge badge-draft">Linked post is draft</span>
+                      {% elif product.post.project and product.post.project.is_private %}
+                        <span class="kind-badge badge-private">Linked project private</span>
+                      {% else %}
+                        <span class="muted">Post-backed</span>
+                      {% endif %}
+                    {% else %}
+                      <span class="muted">Standalone course</span>
+                    {% endif %}
+                  </td>
+                  <td class="cell-actions">
+                    <form class="inline-toggle-form" method="post"
+                          action="{% url 'dashboard:toggle_product_active' pk=product.pk %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                      <button type="submit" class="btn btn-xs {% if product.is_active %}btn-danger{% else %}btn-glass{% endif %}">
+                        {% if product.is_active %}Deactivate{% else %}Activate{% endif %}
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="muted">No marketplace listings yet.</p>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

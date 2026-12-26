@@ -160,7 +160,11 @@ class Product(models.Model):
     @property
     def cover_url(self):
         if self.post_id:
-            if self.post.is_in_private_project or self.post.is_draft:
+            if (
+                self.post.is_in_private_project
+                or self.post.is_draft
+                or self.post.is_hidden
+            ):
                 return reverse("post_cover", kwargs={"pk": self.post_id})
             cover = self.post.cover
             return cover.thumbnail_url if cover else ""
@@ -170,7 +174,11 @@ class Product(models.Model):
     def detail_cover_url(self):
         """Full-size cover for the product detail page."""
         if self.post_id:
-            if self.post.is_in_private_project or self.post.is_draft:
+            if (
+                self.post.is_in_private_project
+                or self.post.is_draft
+                or self.post.is_hidden
+            ):
                 return reverse("post_cover", kwargs={"pk": self.post_id})
             cover = self.post.cover
             return cover.image.url if cover else ""
@@ -309,3 +317,10 @@ class Order(models.Model):
         if self.currency == Product.Currency.TOMAN:
             return f"{self.platform_fee:,.0f} Toman"
         return f"{self.currency} {self.platform_fee:,.2f}"
+
+    @property
+    def seller_earnings_display(self):
+        earnings = self.seller_earnings
+        if self.currency == Product.Currency.TOMAN:
+            return f"{earnings:,.0f} Toman"
+        return f"{self.currency} {earnings:,.2f}"

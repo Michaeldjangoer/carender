@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+
+{% block title %}Contact messages - Admin dashboard - Carender{% endblock %}
+{% block meta_description %}Staff-only contact message management for Carender.{% endblock %}
+
+{% block content %}
+  <div class="back-row">
+    <a class="btn btn-glass btn-sm" href="{% url 'dashboard:index' %}">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      Admin dashboard
+    </a>
+  </div>
+
+  <section class="page-head">
+    <div>
+      <span class="eyebrow">Staff only</span>
+      <h1>Contact messages</h1>
+      <p class="muted">
+        Review messages sent through the public contact form, filter by date or
+        status, and mark conversations as handled.
+      </p>
+    </div>
+    <div class="action-row">
+      <a class="btn btn-glass" href="{% url 'contact' %}">Open /contact/</a>
+    </div>
+  </section>
+
+  <form class="dashboard-filters glass" method="get" action="{% url 'dashboard:contact_list' %}" role="search">
+    <div class="dashboard-filter-grid">
+      <div class="dashboard-filter-field dashboard-filter-field--search">
+        <label for="contact-q">Search email or subject</label>
+        <input class="field-input"
+               id="contact-q"
+               type="search"
+               name="q"
+               value="{{ filters.q }}"
+               maxlength="100"
+               placeholder="Email, subject or name">
+      </div>
+      <div class="dashboard-filter-field">
+        <label for="contact-email">Email contains</label>
+        <input class="field-input"
+               id="contact-email"
+               type="search"
+               name="email"
+               value="{{ filters.email }}"
+               maxlength="100"
+               placeholder="name@example.com">
+      </div>
+      <div class="dashboard-filter-field">
+        <label for="contact-subject">Subject contains</label>
+        <input class="field-input"
+               id="contact-subject"
+               type="search"
+               name="subject"
+               value="{{ filters.subject }}"
+               maxlength="100"
+               placeholder="Feedback">
+      </div>
+      <div class="dashboard-filter-field">
+        <label for="contact-status">Status</label>
+        <select class="field-input" id="contact-status" name="status">
+          <option value=""{% if not filters.status %} selected{% endif %}>All messages</option>
+          <option value="open"{% if filters.status == 'open' %} selected{% endif %}>Open / unhandled</option>
+          <option value="handled"{% if filters.status == 'handled' %} selected{% endif %}>Handled</option>
+        </select>
+      </div>
+      <div class="dashboard-filter-field">
+        <label for="contact-date-from">From date</label>
+        <input class="field-input"
+               id="contact-date-from"
+               type="date"
+               name="date_from"
+               value="{{ filters.date_from_raw }}">
+      </div>
+      <div class="dashboard-filter-field">
+        <label for="contact-date-to">To date</label>
+        <input class="field-input"
+               id="contact-date-to"
+               type="date"
+               name="date_to"
+               value="{{ filters.date_to_raw }}">
+      </div>
+    </div>
+    <div class="form-actions dashboard-filter-actions">
+      <button type="submit" class="btn btn-primary">Apply filters</button>
+      {% if is_filtered %}
+        <a class="btn btn-glass" href="{% url 'dashboard:contact_list' %}">Clear filters</a>
+      {% endif %}
+    </div>
+  </form>
+
+  <div class="section-head">
+    <h2>Messages</h2>
+    <span class="count-pill">{{ total_contacts }} result{{ total_contacts|pluralize }}</span>
+  </div>
+
+  {% if page_obj.object_list %}
+    <section class="dashboard-panel glass" aria-label="Contact messages list">
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Subject</th>
+              <th scope="col">From</th>
+              <th scope="col">Email</th>
+              <th scope="col">Received</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="cell-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for contact in page_obj %}
+              <tr>
+                <td class="cell-wrap">
+                  <a href="{% url 'dashboard:contact_detail' pk=contact.pk %}">{{ contact.subject }}</a>
+                </td>
+                <td>{{ contact.name }}</td>
+                <td class="cell-wrap">{{ contact.email }}</td>
+                <td class="cell-nowrap">{{ contact.created_at|date:"M j, Y H:i" }}</td>
+                <td>
+                  {% if contact.is_handled %}
+                    <span class="kind-badge badge-handled">Handled</span>
+                  {% else %}
+                    <span class="kind-badge badge-open">Open</span>
+                  {% endif %}
+                </td>
+                <td class="cell-actions">
+                  <div class="dashboard-row-actions">
+                    <a class="btn btn-glass btn-xs" href="{% url 'dashboard:contact_detail' pk=contact.pk %}">View</a>
+                    <form class="inline-toggle-form" method="post"
+                          action="{% url 'dashboard:toggle_contact_handled' pk=contact.pk %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                      <button type="submit" class="btn btn-xs {% if contact.is_handled %}btn-glass{% else %}btn-primary{% endif %}">
+                        {% if contact.is_handled %}Mark open{% else %}Mark handled{% endif %}
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    {% include "partials/pagination.html" %}
+  {% else %}
+    <div class="empty-state glass">
+      <div class="empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>
+      </div>
+      <h2>{% if is_filtered %}No matching messages{% else %}No contact messages yet{% endif %}</h2>
+      <p>
+        {% if is_filtered %}
+          Try widening the date range or clearing the search filters.
+        {% else %}
+          Messages sent through the public contact form will appear here.
+        {% endif %}
+      </p>
+      <div class="empty-actions">
+        {% if is_filtered %}
+          <a class="btn btn-primary" href="{% url 'dashboard:contact_list' %}">Clear filters</a>
+        {% endif %}
+        <a class="btn btn-glass" href="{% url 'contact' %}">Open /contact/</a>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}

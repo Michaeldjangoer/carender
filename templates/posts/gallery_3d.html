@@ -90,6 +90,7 @@
                   <span class="gallery3d-card-copy">
                     <span class="kind-badge">{{ post.get_kind_display }}</span>
                     {% if post.is_draft %}<span class="kind-badge badge-draft">Draft</span>{% endif %}
+                    {% if post.is_hidden %}<span class="kind-badge badge-hidden">Hidden by moderator</span>{% endif %}
                     <strong>{{ post.title }}</strong>
                     <span class="muted">{{ post.author.profile.name }}</span>
                   </span>

@@ -158,9 +158,38 @@ keeps the app usable on slow or unstable connections.
   number of queries using thumbnails, `loading="lazy"`/`decoding="async"`, and no Three.js or
   external requests. Post, project, profile, like/comment and marketplace signals invalidate the
   shared gallery cache version.
-- Drafts and posts attached to private projects stay hidden from non-owners on the landing page and
-  every list; owners can still see their own items. Every section/page has a friendly empty state
+- Drafts, moderator-hidden posts and posts attached to private projects stay hidden from
+  non-owners on the landing page and every list; owners can still see their own items (hidden
+  posts carry a **Hidden by moderator** badge). Every section/page has a friendly empty state
   with upload/browse actions so a fresh install renders cleanly.
+
+### Admin dashboard (Phase C10)
+
+- **Staff-only `/dashboard/`** — staff and superusers see a **Dashboard** link in the nav bar;
+  anonymous visitors are redirected to login and authenticated non-staff users get `403`.
+  Django admin stays at `/admin/`. The dashboard uses server-rendered HTML in the same Liquid
+  Glass style and responsive tables.
+- **Metrics and recent activity** — cards show total users and new users in the last 7 days;
+  posts (published/drafts/hidden); projects (public/private); marketplace listings
+  (active/inactive); orders (pending/paid/cancelled); paid sales gross grouped by USD and TOMAN;
+  total platform fees and net earnings estimate; and open contact messages. Recent lists show
+  the latest 20 users, posts, orders, contact messages and paid orders with seller, platform
+  fee and seller net breakdown, computed with aggregates/`select_related` to avoid N+1 queries.
+- **Moderation toggles** — CSRF-protected POST endpoints let staff hide/unhide posts
+  (`Post.is_hidden`), activate/deactivate listings (`Product.is_active`) and mark contact
+  messages handled/open (`ContactMessage.is_handled`). Hidden posts are excluded from the
+  public gallery, search, feeds, profile tabs, landing sections, 3D gallery and marketplace
+  listings; only the author still sees the post with a **Hidden by moderator** badge and cannot
+  un-hide it. Draft semantics are unchanged and hidden posts also use protected cover/media
+  access for non-owners.
+- **Contact management** — `/dashboard/contacts/` lists messages with status (`open`/`handled`),
+  email/subject search and inclusive date-range filters, pagination that preserves filters,
+  and links to the public `/contact/` page; `/dashboard/contacts/<id>/` shows the full message
+  and a handled/unhandled toggle.
+- **Read-only health diagnostics** — shows payment gateway summary and mock-only state, Redis
+  cache configured (boolean), SMTP configured (boolean) and `SERVE_MEDIA` (boolean). Only
+  booleans, gateway names and missing setting names are rendered; secret values and connection
+  URLs are never printed.
 
 ### Marketplace (Phase 3)
 
@@ -383,7 +412,7 @@ cdsm/
 | `accounts.Profile` | One-to-one with `User`: `display_name`, `headline`, `bio`, `location`, `website`, `instagram_url`, `artstation_url`, `behance_url`, `linkedin_url`, `avatar`, `resume` (Markdown), `resume_file` (PDF), `payment_mode` (`platform`/`direct_bank`), `enabled_gateways` (seller preference list), `bank_account_name`, `bank_card_number`, `bank_iban` (masked in admin). Created automatically. |
 | `accounts.Follow` | `follower` → `following` unique pair, with a check constraint preventing self-follow. |
 | `projects.Project` | `owner`, `title`, unique `slug`, `summary`, `visibility` (`public`/`private`), timestamps. |
-| `posts.Post` | `author`, `kind`, optional `project` + `order_in_project`, `title`, `description`, Markdown `body`, optional `video_url`/`external_url` (http/https only), optional `project_file` (+ original filename), timestamps. |
+| `posts.Post` | `author`, `kind`, optional `project` + `order_in_project`, `title`, `description`, Markdown `body`, optional `video_url`/`external_url` (http/https only), optional `project_file` (+ original filename), `is_draft`, `is_hidden` (staff moderation; hidden posts are visible only to their author and excluded from public discovery), timestamps. |
 | `posts.PostImage` | Images belonging to a post, ordered (`order`), stored in `media/posts/images/YYYY/MM/`. |
 | `posts.Like` | Unique `(user, post)` pair. Like count is computed, never stored twice. |
 | `posts.Comment` | `post`, `author`, `body` (max 1000 chars), timestamps; ordered oldest first. |
@@ -571,6 +600,12 @@ plan for the future API/auth boundary.
 | `/marketplace/sell/post/<id>/` | List own eligible 3D file or article | Owner only |
 | `/marketplace/sell/course/new/` | Create a video course | Logged in |
 | `/marketplace/manage/<uuid>/` | Edit own listing or course lessons | Owner only |
+| `/dashboard/` | Staff admin dashboard: metrics, recent activity, moderation toggles, contact inbox link, health diagnostics | Staff (anonymous redirected to login; non-staff 403) |
+| `/dashboard/posts/<id>/toggle-hidden/` | Toggle `Post.is_hidden` (POST + CSRF) | Staff |
+| `/dashboard/products/<uuid>/toggle-active/` | Toggle `Product.is_active` (POST + CSRF) | Staff |
+| `/dashboard/contacts/` | Contact messages list with status, email/subject search and date-range filters (GET) | Staff |
+| `/dashboard/contacts/<id>/` | Contact message detail with full message and handled toggle | Staff |
+| `/dashboard/contacts/<id>/toggle-handled/` | Toggle `ContactMessage.is_handled` (POST + CSRF) | Staff |
 | `/admin/` | Django admin | Staff |
 
 ---
@@ -581,7 +616,7 @@ plan for the future API/auth boundary.
 python manage.py test
 ```
 
-Test count: **340 tests** cover registration, login/logout, password reset and safe `next`
+Test count: **374 tests** cover registration, login/logout, password reset and safe `next`
 redirects; gallery listing, empty states, search, content-kind filters, combined filters, query
 escaping and pagination
 query preservation; post detail content, kind-specific hero/link rendering, carousel controls; likes
@@ -643,7 +678,15 @@ mark-handled action, and the safe `CONTACT_EMAIL` fallback. Payment-gateway test
 cover the mock-only default registry, enabled-gateway missing-key `GatewayNotConfigured`
 logging/status display, placeholder `GatewayNotImplemented`, TOMAN/USD gateway currency matching,
 per-seller allowed-gateway restriction, direct-bank visibility/0% commission flag behavior, seller
-payment-option validation, and admin bank-detail masking plus gateway status.
+payment-option validation, and admin bank-detail masking plus gateway status. Phase C10 adds 34
+admin-dashboard tests: anonymous login redirects, non-staff 403s and staff-only navbar link,
+staff/superuser access, CSRF and POST-only toggle enforcement, known-fixture metric values
+(including USD/TOMAN gross sales, fees and net estimate), bounded-query dashboard rendering,
+recent lists limited to 20, recent paid orders with seller/fee/net breakdown, contact status,
+search, date-range filters, detail view and handled toggles, read-only health booleans with no
+secret leakage, and post moderation: hidden posts excluded from gallery/search/feeds/profile
+tabs/landing/3D gallery/private covers/marketplace with non-owner 404s and owner-only
+**Hidden by moderator** visibility.
 
 > On Windows PowerShell the test command may exit with code 1 because Django prints a Whitenoise
 > warning about the missing `staticfiles/` directory; the test summary still reports `OK` once

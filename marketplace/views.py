@@ -57,7 +57,7 @@ def _public_products():
     return Product.objects.filter(is_active=True).filter(
         Q(post__isnull=True)
         | (
-            Q(post__is_draft=False)
+            Q(post__is_draft=False, post__is_hidden=False)
             & (Q(post__project__isnull=True) | Q(post__project__visibility="public"))
         )
     )

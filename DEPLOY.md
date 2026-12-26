@@ -191,6 +191,19 @@ These are not required for the site to start, but production background tasks ne
    starts but logs a clear startup warning and password reset/receipt emails are not delivered.
    Development prints password reset emails to the console instead of sending them.
 
+## Admin dashboard
+
+Staff users (`is_staff=True`) and superusers get a **Dashboard** link to `/dashboard/`; the page
+is staff-only (other logged-in users get `403` and guests are sent to login). To promote an
+account, open `/admin/` -> **Users** and tick **Staff status**. The dashboard shows community
+metrics, recent activity, moderation toggles for posts (`Post.is_hidden`), marketplace listings
+(`Product.is_active`) and contact messages (`ContactMessage.is_handled`), a filterable contact
+inbox at `/dashboard/contacts/`, and read-only health diagnostics: payment gateway summary and
+mock-only state, Redis cache configured, SMTP configured and media serving enabled. Diagnostics
+show only booleans, gateway names and missing setting names - never secret values - so they are
+safe for post-deploy checks of Redis/SMTP/media configuration. Hidden posts stay visible only to
+their author with a **Hidden by moderator** badge and are excluded from public discovery.
+
 ## Verify the deploy as a real user
 
 1. Open `https://<your-host>.onrender.com/` — the gallery loads over HTTPS; `http://`
@@ -210,8 +223,10 @@ These are not required for the site to start, but production background tasks ne
    headline and resume text, save, then confirm the link buttons appear in the profile header,
    recent projects appear on the overview, and the Resume tab renders.
 7. Open `/about/` and `/contact/` to confirm the marketing pages load and the footer links
-   appear; submit a test contact message and check it in `/admin/` under
-   **Pages -> Contact messages**.
+   appear; submit a test contact message and check it at `/dashboard/contacts/` as a staff user
+   (or in `/admin/` under **Pages -> Contact messages**). While signed in as staff, also open
+   `/dashboard/` to confirm metrics, recent activity, moderation toggles and health diagnostics;
+   confirm a normal account receives `403` at `/dashboard/`.
 8. Optional check in **Shell**:
    `python manage.py check --deploy --fail-level WARNING` should report no issues.
 

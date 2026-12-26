@@ -30,6 +30,9 @@
       {% if post.is_draft %}
         <span class="kind-badge badge-draft">Draft</span>
       {% endif %}
+      {% if post.is_hidden %}
+        <span class="kind-badge badge-hidden">Hidden by moderator</span>
+      {% endif %}
       <span class="kind-badge">{{ post.get_kind_display }}</span>
       {% if post.project %}
         <a class="kind-badge badge-project" href="{{ post.project.get_absolute_url }}"

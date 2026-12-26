@@ -81,6 +81,7 @@
             <div class="landing-card-badges">
               <span class="kind-badge">{{ post.get_kind_display }}</span>
               {% if post.is_draft %}<span class="kind-badge badge-draft">Draft</span>{% endif %}
+              {% if post.is_hidden %}<span class="kind-badge badge-hidden">Hidden by moderator</span>{% endif %}
               {% if post.project %}
                 <span class="kind-badge badge-project">{{ post.project.title|truncatechars:24 }}</span>
               {% endif %}
@@ -149,6 +150,7 @@
             <div class="landing-card-badges">
               <span class="kind-badge">{{ post.get_kind_display }}</span>
               {% if post.is_draft %}<span class="kind-badge badge-draft">Draft</span>{% endif %}
+              {% if post.is_hidden %}<span class="kind-badge badge-hidden">Hidden by moderator</span>{% endif %}
             </div>
             <h3 class="landing-card-title">
               <a href="{% url 'post_detail' pk=post.pk %}">{{ post.title }}</a>
@@ -211,6 +213,7 @@
             <div class="landing-card-badges">
               <span class="kind-badge">{{ post.get_kind_display }}</span>
               {% if post.is_draft %}<span class="kind-badge badge-draft">Draft</span>{% endif %}
+              {% if post.is_hidden %}<span class="kind-badge badge-hidden">Hidden by moderator</span>{% endif %}
               {% if post.project_file %}<span class="kind-badge">Project file</span>{% endif %}
             </div>
             <h3 class="landing-card-title">

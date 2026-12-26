@@ -68,9 +68,9 @@ class Project(models.Model):
 
     @property
     def cover_image(self):
-        """First published image among the project's items, in project order."""
+        """First published, visible image among the project's items, in order."""
         for item in self.items.all():
-            if item.is_draft:
+            if item.is_draft or item.is_hidden:
                 continue
             cover = item.cover
             if cover:
@@ -81,7 +81,7 @@ class Project(models.Model):
     def cover_url(self):
         """Card cover URL; thumbnails when available, protected when private."""
         for item in self.items.all():
-            if item.is_draft:
+            if item.is_draft or item.is_hidden:
                 continue
             cover = item.cover
             if cover:

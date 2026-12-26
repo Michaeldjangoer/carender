@@ -97,6 +97,13 @@ class Post(models.Model):
         default=False,
         help_text="Drafts are only visible to their author until published.",
     )
+    is_hidden = models.BooleanField(
+        default=False,
+        help_text=(
+            "Hidden by staff moderation. Hidden posts stay visible only to "
+            "their author and are excluded from public discovery."
+        ),
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -147,11 +154,11 @@ class Post(models.Model):
 
     @property
     def cover_url(self):
-        """Card cover URL; thumbnails when available, protected for private/draft."""
+        """Card cover URL; thumbnails when available, protected for private/draft/hidden."""
         cover = self.cover
         if cover is None:
             return ""
-        if self.is_in_private_project or self.is_draft:
+        if self.is_in_private_project or self.is_draft or self.is_hidden:
             return reverse("post_cover", kwargs={"pk": self.pk})
         return cover.thumbnail_url
 

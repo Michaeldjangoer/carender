@@ -79,6 +79,7 @@ INSTALLED_APPS = [
     "posts",
     "marketplace",
     "pages",
+    "dashboard",
 ]
 
 MIDDLEWARE = [

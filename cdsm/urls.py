@@ -37,6 +37,7 @@ urlpatterns = [
     path("", include("posts.urls")),
     path("", include("accounts.urls")),
     path("", include("marketplace.urls")),
+    path("dashboard/", include("dashboard.urls")),
 ]
 
 _media = urlsplit(settings.MEDIA_URL)
